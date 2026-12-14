@@ -157,8 +157,47 @@ export const page = String.raw`<!DOCTYPE html>
   .popup .row { display: flex; justify-content: space-between; gap: 8px; }
   .popup .hint { color: var(--dim); font-size: 12px; }
   .popup input { width: 100%; }
+  .popup .row { align-items: center; }
+  .popup #nudge-value { width: 72px; height: 32px; padding: 0 8px; border: 0; border-radius: 4px;
+    background: rgba(255,255,255,.1); text-align: right; }
+  /* Asked first: who's joining. */
+  #join { position: fixed; inset: 0; z-index: 5; background: var(--bg); display: grid; gap: 16px;
+    place-content: center; justify-items: center; }
+  #join[hidden] { display: none; }
+  #join h1 { margin: 0; font-size: 28px; }
+  #join label { color: var(--dim); }
+  #join input { width: 280px; height: 44px; padding: 0 12px; border-radius: 8px; font-size: 16px;
+    text-align: center; background: rgba(255,255,255,.1); border: 1px solid transparent; outline: 0; }
+  #join input:focus { border-color: rgba(255,255,255,.3); }
   #error { position: fixed; left: 50%; bottom: calc(var(--bar) + 16px); transform: translateX(-50%);
     background: #323232; padding: 12px 16px; border-radius: 4px; display: none; z-index: 4; }
+
+  /* Touch screens have no hover: the buttons always show. */
+  @media (hover: none) {
+    .actions, .card .hover { display: flex; }
+    li.song .length { display: none; }
+  }
+  /* Phones: the menu on top, the player bar in two rows. */
+  @media (max-width: 700px) {
+    :root { --side: 0px; --bar: 124px; }
+    header { height: 56px; padding: 0 12px; gap: 4px; }
+    header form { flex: 1; min-width: 0; }
+    header input { min-width: 0; }
+    nav { top: 56px; right: 0; bottom: auto; width: auto; display: flex; padding: 0 8px; border: 0; }
+    nav a { flex: 1; justify-content: center; gap: 8px; height: 40px; padding: 0; font-size: 14px; }
+    #content { top: 104px; padding: 12px 16px 24px; }
+    .page-head { flex-direction: column; align-items: flex-start; gap: 16px; }
+    .page-head img { width: 160px; height: 160px; }
+    .page-head h1 { font-size: 28px; }
+    #nowpage { top: 56px; grid-template-columns: minmax(0, 1fr); grid-template-rows: 34% minmax(0, 1fr);
+      gap: 12px; padding: 8px 16px; }
+    .art { grid-template-rows: minmax(0, 1fr); }
+    .art img { height: 100%; }
+    footer { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 12px; }
+    .now { justify-content: flex-start; gap: 12px; }
+    .controls { grid-row: 2; grid-column: 1 / -1; justify-content: center; }
+    .end > svg, #volume, #tune { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -225,22 +264,44 @@ export const page = String.raw`<!DOCTYPE html>
     <button class="icon" id="tune" title="Fine-tune the sync"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg></button>
     <button class="icon" id="expand" title="Now playing"><svg viewBox="0 0 24 24"><path id="expand-path" d="M7 14l5-5 5 5z"/></svg></button>
     <div class="popup" id="tune-popup" hidden>
-      <div class="row"><span>Fine-tune</span><span id="nudge-value">0 ms</span></div>
-      <input type="range" id="nudge" min="-300" max="300" step="5" value="0">
+      <div class="row"><label for="nudge-value">Fine-tune</label><span><input type="number" id="nudge-value" min="-300" max="300" step="1" value="0"> ms</span></div>
+      <input type="range" id="nudge" min="-300" max="300" step="1" value="0">
       <div class="hint">Drag until it sounds together with the others. Right: you hear it late.</div>
       <div class="hint" id="listen-status"></div>
     </div>
   </div>
 </footer>
 <audio id="audio" playsinline></audio>
+<form id="join" hidden>
+  <h1>Listen together</h1>
+  <label for="name">What's your name?</label>
+  <input id="name" maxlength="24" autocomplete="given-name" required>
+  <button class="pill on">Join</button>
+</form>
 <div id="error"></div>
 
 <script>
 (function () {
   var key = new URLSearchParams(location.search).get('k') || '';
   var client = Math.random().toString(36).slice(2) + Date.now().toString(36);
-  var query = '?k=' + encodeURIComponent(key) + '&c=' + client;
   var $ = function (id) { return document.getElementById(id); };
+
+  // Nobody joins without a name (remembered for the next visit).
+  var NAME_KEY = 'listen-together-name';
+  var name = (localStorage.getItem(NAME_KEY) || '').trim();
+  if (!name) {
+    $('join').hidden = false;
+    $('name').focus();
+    $('join').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var typed = $('name').value.trim();
+      if (!typed) return;
+      localStorage.setItem(NAME_KEY, typed);
+      location.reload();
+    });
+    return;
+  }
+  var query = '?k=' + encodeURIComponent(key) + '&c=' + client + '&n=' + encodeURIComponent(name);
 
   var errorTimer;
   function showError(err) {
@@ -332,14 +393,15 @@ export const page = String.raw`<!DOCTYPE html>
     return node;
   }
   /** A song's buttons: play now, play next, add to the queue. */
-  function songButtons(videoId) {
+  function songButtons(item) {
+    var song = { videoId: item.videoId, title: item.title };
     var next = iconButton('next', 'Play next', function () {
-      rpc('play_next', { videoId: videoId }).then(function () { setIcon(next, 'done'); });
+      rpc('play_next', song).then(function () { setIcon(next, 'done'); });
     });
     var add = iconButton('add', 'Add to queue', function () {
-      rpc('add', { videoId: videoId }).then(function () { setIcon(add, 'done'); });
+      rpc('add', song).then(function () { setIcon(add, 'done'); });
     });
-    return [iconButton('play', 'Play', function () { rpc('play', { videoId: videoId }); }), next, add];
+    return [iconButton('play', 'Play', function () { rpc('play', song); }), next, add];
   }
   function songRow(song, actions, className) {
     var li = el('li', 'song' + (className ? ' ' + className : ''));
@@ -400,7 +462,7 @@ export const page = String.raw`<!DOCTYPE html>
         pic.appendChild(image(item.thumbnail || coverUrl('', item.videoId)));
         if (item.videoId) {
           var hover = el('div', 'hover');
-          songButtons(item.videoId).forEach(function (button) { hover.appendChild(button); });
+          songButtons(item).forEach(function (button) { hover.appendChild(button); });
           pic.appendChild(hover);
         }
         card.appendChild(pic);
@@ -415,7 +477,7 @@ export const page = String.raw`<!DOCTYPE html>
     } else {
       var list = el('ul');
       section.items.forEach(function (item) {
-        var row = songRow(item, item.videoId ? songButtons(item.videoId) : [], item.browseId ? 'link' : '');
+        var row = songRow(item, item.videoId ? songButtons(item) : [], item.browseId ? 'link' : '');
         if (item.browseId) {
           row.addEventListener('click', function () { location.hash = linkTo(item); });
         }
@@ -635,6 +697,11 @@ export const page = String.raw`<!DOCTYPE html>
   var audio = $('audio');
   var peer = null;
   var listening = false;
+  // Through a tunnel (https; the app itself serves http) WebRTC can't
+  // reach this page: it plays the plain audio stream instead.
+  var radio = location.protocol === 'https:';
+  var radioTimer = null;
+  if (radio) $('tune').style.display = 'none';
   // Played through Web Audio, held back by 'delay' to line up with the
   // others ('audio' only pulls the stream in, muted).
   var context = null;
@@ -645,6 +712,12 @@ export const page = String.raw`<!DOCTYPE html>
   var syncTarget;
   /** How far behind this page hears the stream (seconds), smoothed. */
   var measured = null;
+  /**
+   * The measure in use: kept while it only wobbles, so the sound stays put
+   * and fine-tuning by 1 ms moves it by exactly that.
+   */
+  var held = null;
+  var DRIFT = 0.03;
   var applied = 0;
   var lastBuffer = null;
   /** Encoding and sending it, on the app's side (seconds, roughly). */
@@ -661,7 +734,7 @@ export const page = String.raw`<!DOCTYPE html>
 
   /** How far behind this page hears it, measured and set by ear. */
   function heard() {
-    return measured === null ? null : Math.max(0, measured + nudge);
+    return held === null ? null : Math.max(0, held + nudge);
   }
 
   function report() {
@@ -674,9 +747,8 @@ export const page = String.raw`<!DOCTYPE html>
     var own = heard();
     if (!delay || own === null || syncTarget === undefined || syncTarget === null) return;
     var extra = Math.min(2.9, Math.max(0, syncTarget - own));
-    // Small drifts are left alone, and changes glide slowly: changing the
-    // delay bends the pitch while it moves (heard as warble).
-    if (!force && Math.abs(extra - applied) < 0.03) return;
+    if (Math.abs(extra - applied) < 0.0005) return;
+    // Changes glide slowly: the pitch bends while the delay moves.
     applied = extra;
     delay.delayTime.cancelScheduledValues(context.currentTime);
     delay.delayTime.setTargetAtTime(extra, context.currentTime, force ? 0.15 : 0.5);
@@ -706,6 +778,7 @@ export const page = String.raw`<!DOCTYPE html>
       if (buffer === null || connection !== peer) return;
       var total = ENCODE + rtt / 2 + buffer + (context.outputLatency || 0) + (context.baseLatency || 0);
       measured = measured === null ? total : measured * 0.7 + total * 0.3;
+      if (held === null || Math.abs(measured - held) > DRIFT) held = measured;
       report();
       applySync();
     });
@@ -746,10 +819,40 @@ export const page = String.raw`<!DOCTYPE html>
     source = null;
     lastBuffer = null;
     measured = null;
+    held = null;
   }
+
+  function playRadio() {
+    clearTimeout(radioTimer);
+    if (!listening) return;
+    $('listen-label').textContent = 'Connecting…';
+    audio.volume = Number($('volume').value);
+    audio.src = '/radio' + query + '&t=' + Date.now();
+    audio.play().catch(function (err) {
+      // Not allowed to play: tap again. Anything else retries ('error').
+      if (err.name !== 'NotAllowedError') return;
+      stopListening();
+      showError(err);
+    });
+  }
+  function retryRadio() {
+    if (!radio || !listening) return;
+    clearTimeout(radioTimer);
+    radioTimer = setTimeout(playRadio, 1500);
+  }
+  audio.addEventListener('error', retryRadio);
+  audio.addEventListener('ended', retryRadio);
+  audio.addEventListener('playing', function () {
+    if (radio && listening) $('listen-label').textContent = 'Listening';
+  });
 
   function startListening() {
     listening = true;
+    if (radio) {
+      $('listen').classList.add('on');
+      playRadio();
+      return;
+    }
     $('listen-label').textContent = 'Listening';
     $('listen').classList.add('on');
     setStatus('Connecting…');
@@ -772,6 +875,13 @@ export const page = String.raw`<!DOCTYPE html>
     listening = false;
     $('listen-label').textContent = 'Listen';
     $('listen').classList.remove('on');
+    if (radio) {
+      clearTimeout(radioTimer);
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      return;
+    }
     setStatus('');
     closePeer();
     audio.pause();
@@ -823,29 +933,48 @@ export const page = String.raw`<!DOCTYPE html>
     else startListening();
   });
   function showNudge() {
-    var ms = Math.round(nudge * 1000);
-    $('nudge').value = String(ms);
-    $('nudge-value').textContent = (ms > 0 ? '+' : '') + ms + ' ms';
+    var ms = String(Math.round(nudge * 1000));
+    $('nudge').value = ms;
+    $('nudge-value').value = ms;
   }
   showNudge();
-  $('nudge').addEventListener('input', function (event) {
-    nudge = Number(event.target.value) / 1000;
+  function setNudge(ms) {
+    nudge = Math.min(300, Math.max(-300, Math.round(ms))) / 1000;
     localStorage.setItem(NUDGE_KEY, String(Math.round(nudge * 1000)));
-    showNudge();
     applySync(true);
+  }
+  $('nudge').addEventListener('input', function (event) {
+    setNudge(Number(event.target.value));
+    showNudge();
   });
-  // Told to the app once the dragging stops (not on every step).
-  $('nudge').addEventListener('change', report);
+  $('nudge-value').addEventListener('input', function (event) {
+    // Still typing ('-', or nothing yet).
+    if (event.target.value === '') return;
+    setNudge(Number(event.target.value));
+    $('nudge').value = String(Math.round(nudge * 1000));
+  });
+  // Told to the app once the change is done (not on every step).
+  ['nudge', 'nudge-value'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      showNudge();
+      report();
+    });
+  });
 
   $('volume').addEventListener('input', function (event) {
     if (gain) gain.gain.value = Number(event.target.value);
+    if (radio) audio.volume = Number(event.target.value);
   });
 
-  var events = new EventSource('/events' + query);
+  // Who this is, the same after a reload (so it isn't leaving and joining).
+  var FRIEND_KEY = 'listen-together-friend';
+  var friend = localStorage.getItem(FRIEND_KEY) || client;
+  localStorage.setItem(FRIEND_KEY, friend);
+  var events = new EventSource('/events' + query + '&v=' + friend);
   var opened = false;
   events.addEventListener('open', function () {
     // Back after a drop: the app forgot this page, so ask again.
-    if (opened && listening) post('/listen').catch(function () {});
+    if (opened && listening && !radio) post('/listen').catch(function () {});
     opened = true;
   });
   events.addEventListener('state', function (event) { render(JSON.parse(event.data)); });

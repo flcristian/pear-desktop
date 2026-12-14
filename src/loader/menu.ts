@@ -16,7 +16,7 @@ const createContext = (
   win: BrowserWindow,
 ): MenuContext<PluginConfig> => ({
   getConfig: async () =>
-    deepmerge(
+    config.withDefaults(
       (await allPlugins())[id].config ?? { enabled: false },
       config.get(`plugins.${id}`) ?? {},
     ) as PluginConfig,

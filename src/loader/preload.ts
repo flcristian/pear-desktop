@@ -14,7 +14,7 @@ const loadedPluginMap: Record<
 > = {};
 const createContext = (id: string): PreloadContext<PluginConfig> => ({
   getConfig: async () =>
-    deepmerge(
+    config.withDefaults(
       (await allPlugins())[id].config ?? { enabled: false },
       config.get(`plugins.${id}`) ?? {},
     ) as PluginConfig,

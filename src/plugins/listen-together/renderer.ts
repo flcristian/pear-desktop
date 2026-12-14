@@ -21,6 +21,7 @@ import {
 import { createRenderer } from '@/utils';
 
 import { SEARCH_FILTERS, toPage } from './browse';
+import { describe, notify, notifyPresence } from './notices';
 import {
   ANSWER_CHANNEL,
   JOIN_CHANNEL,
@@ -29,6 +30,10 @@ import {
   LATENCY_CHANNEL,
   LEAVE_CHANNEL,
   OFFER_CHANNEL,
+  type Presence,
+  PRESENCE_CHANNEL,
+  RADIO_CHANNEL,
+  RADIO_DATA_CHANNEL,
   type Request,
   REQUEST_CHANNEL,
   RESPONSE_CHANNEL,
@@ -36,6 +41,7 @@ import {
   type State,
   STATE_CHANNEL,
 } from './protocol';
+import { startRadio } from './radio';
 import { localAddresses, tuneOpus } from './sdp';
 
 import type { ListenTogetherConfig } from './config';
@@ -126,6 +132,9 @@ const resync = () => {
   sync = target;
   setSpeakerDelay(target - host);
 };
+/** Plain audio is wanted (by friends outside the network). */
+let radioOn = false;
+let stopRadio: (() => void) | undefined;
 let untap: (() => void) | undefined;
 let unlisten: (() => void) | undefined;
 
@@ -339,11 +348,27 @@ export const renderer = createRenderer<unknown, ListenTogetherConfig>({
 
     ipc.on(LEAVE_CHANNEL, (client: string) => closePeer(client));
 
+    ipc.on(RADIO_CHANNEL, async (on: boolean) => {
+      radioOn = on;
+      if (!on) {
+        stopRadio?.();
+        stopRadio = undefined;
+        return;
+      }
+      const stream = await mixStream();
+      if (!radioOn || stopRadio) return;
+      stopRadio = startRadio(stream, (data) =>
+        ipc.send(RADIO_DATA_CHANNEL, data),
+      );
+    });
+
     ipc.on(LATENCY_CHANNEL, ({ client, seconds }: Latency) => {
       if (!peers.has(client)) return;
       latencies.set(client, seconds);
       resync();
     });
+
+    ipc.on(PRESENCE_CHANNEL, (presence: Presence) => notifyPresence(presence));
 
     ipc.on(REQUEST_CHANNEL, (request: Request) => {
       const respond = (response: { result?: unknown; error?: string }) =>
@@ -358,9 +383,13 @@ export const renderer = createRenderer<unknown, ListenTogetherConfig>({
         respond({ error: `Unknown control: ${request.method}` });
         return;
       }
+      const message = describe(request);
       Promise.resolve()
         .then(() => method(request.params ?? {}))
-        .then((result) => respond({ result }))
+        .then((result) => {
+          respond({ result });
+          if (message) notify(message);
+        })
         .catch((err: unknown) =>
           respond({ error: err instanceof Error ? err.message : String(err) }),
         );
@@ -381,11 +410,16 @@ export const renderer = createRenderer<unknown, ListenTogetherConfig>({
       ANSWER_CHANNEL,
       LEAVE_CHANNEL,
       LATENCY_CHANNEL,
+      PRESENCE_CHANNEL,
+      RADIO_CHANNEL,
       REQUEST_CHANNEL,
     ]) {
       ipc.removeAllListeners(channel);
     }
     clearInterval(stateTimer);
+    radioOn = false;
+    stopRadio?.();
+    stopRadio = undefined;
     for (const client of [...peers.keys()]) closePeer(client);
     latencies.clear();
     sync = undefined;

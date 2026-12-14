@@ -19,7 +19,7 @@ const createContext = (
   win: BrowserWindow,
 ): BackendContext<PluginConfig> => ({
   getConfig: async () =>
-    deepmerge(
+    config.withDefaults(
       (await allPlugins())[id].config ?? { enabled: false },
       config.get(`plugins.${id}`) ?? {},
     ) as PluginConfig,

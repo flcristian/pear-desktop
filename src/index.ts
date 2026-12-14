@@ -197,7 +197,7 @@ const initHook = async (win: BrowserWindow) => {
   ipcMain.handle(
     'peard:get-config',
     (_, id: string) =>
-      deepmerge(
+      config.withDefaults(
         allPluginStubs[id].config ?? { enabled: false },
         config.get(`plugins.${id}`) ?? {},
       ) as PluginConfig,

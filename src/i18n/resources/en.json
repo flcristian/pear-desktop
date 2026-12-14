@@ -599,6 +599,44 @@
       "description": "Makes the volume slider exponential so it's easier to select lower volumes.",
       "name": "Exponential Volume"
     },
+    "extra-speakers": {
+      "description": "Play what the app plays on more speakers at once (Bluetooth, AirPlay, built-in…), each with its own volume and delay to line them up. Open it from this plugin's menu.",
+      "menu": {
+        "open": "Choose speakers…"
+      },
+      "name": "Extra speakers",
+      "panel": {
+        "auto": "Sync automatically",
+        "auto-footer": "Sounds off? Some speakers misreport their delay (AirPlay often does): move that one with Fine-tune, later (+) or sooner (−). {{shortcut}} shows / hides.",
+        "auto-hint": "Measures how late each speaker plays and holds back the ones that are ahead, so they all play together.",
+        "calibrate": "Calibrate with the mic",
+        "calibrate-hint": "Put the MacBook between the speakers. Pauses the music, then every speaker plays quiet bursts at the same time, each at its own pitch, for a few seconds (about 8 s in all). Headphones are skipped.",
+        "calibrated": "Heard: {{names}}.",
+        "calibrating": "Listening… (about 8 s)",
+        "calibration-failed": "Calibration failed: {{error}}",
+        "close": "Close",
+        "delay": "Delay",
+        "failed": "Can't play here: {{error}}",
+        "fine-tune": "Fine-tune",
+        "hint": "Line them up by ear: delay whichever speaker plays first until they sound like one. Bluetooth is usually 150–300 ms behind, AirPlay about 2 s. {{shortcut}} shows / hides.",
+        "late": "Plays about {{ms}} ms late",
+        "late-heard": "Plays about {{ms}} ms late (heard by the mic)",
+        "main": "Main output",
+        "main-hint": "Plays already. Delay it if the other speakers are behind it.",
+        "main-unknown": "This Mac's output",
+        "measuring": "Measuring how late it plays…",
+        "no-mic": "No microphone on this Mac to calibrate with.",
+        "none": "No other speakers found. Connect one in the Bluetooth or Sound settings and it shows up here.",
+        "not-heard": "Couldn't hear: {{names}} (they keep what they report).",
+        "synced": "Synced together",
+        "synced-hint": "Moving one moves them all by the same amount, so they stay together.",
+        "to-synced": "Synced →",
+        "to-unsynced": "← Not synced",
+        "unsynced": "Not synced",
+        "unsynced-hint": "Line each one up here, then move it to Synced once it sounds together with the others.",
+        "volume": "Volume"
+      }
+    },
     "in-app-menu": {
       "description": "Gives menu-bars a fancy, dark or album-color look",
       "menu": {
@@ -612,7 +650,24 @@
         "copy-link": "Copy link for friends: {{link}}",
         "no-network": "Not on a local network"
       },
-      "name": "Listen Together"
+      "name": "Listen Together",
+      "notice": {
+        "a-song": "a song",
+        "add": "{{name}} added “{{title}}” to the queue",
+        "auto-dj-off": "{{name}} turned Auto DJ off",
+        "auto-dj-on": "{{name}} turned Auto DJ on",
+        "joined": "{{name}} joined",
+        "left": "{{name}} left",
+        "load-playlist": "{{name}} put on the playlist “{{title}}”",
+        "move": "{{name}} moved “{{title}}” in the queue",
+        "next": "{{name}} skipped the song",
+        "pause": "{{name}} paused the music",
+        "play": "{{name}} played “{{title}}”",
+        "play-next": "{{name}} set “{{title}}” to play next",
+        "previous": "{{name}} went back a song",
+        "remove": "{{name}} removed “{{title}}” from the queue",
+        "resume": "{{name}} resumed the music"
+      }
     },
     "lumiastream": {
       "description": "Adds Lumia Stream support",

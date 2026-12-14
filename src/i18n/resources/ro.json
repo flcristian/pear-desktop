@@ -584,6 +584,44 @@
       "description": "Face glisorul de volum exponențial pentru a fi mai ușor de selectat volume reduse.",
       "name": "Volum exponențial"
     },
+    "extra-speakers": {
+      "description": "Redă ce cântă aplicația pe mai multe difuzoare deodată (Bluetooth, AirPlay, cele încorporate…), fiecare cu volumul și întârzierea lui, ca să fie sincronizate. Deschide-l din meniul acestui plugin.",
+      "menu": {
+        "open": "Alege difuzoarele…"
+      },
+      "name": "Difuzoare în plus",
+      "panel": {
+        "auto": "Sincronizează automat",
+        "auto-footer": "Nu sună bine? Unele difuzoare își raportează greșit întârzierea (AirPlay des): mută-l pe acela din Ajustare, mai târziu (+) sau mai devreme (−). {{shortcut}} arată / ascunde.",
+        "auto-hint": "Măsoară cât de târziu cântă fiecare difuzor și le ține în loc pe cele care sunt înainte, ca toate să cânte deodată.",
+        "calibrate": "Calibrează cu microfonul",
+        "calibrate-hint": "Pune MacBook-ul între difuzoare. Oprește muzica, apoi fiecare difuzor cântă încet niște sunete scurte în același timp, fiecare pe tonul lui, câteva secunde (circa 8 s în total). Căștile sunt sărite.",
+        "calibrated": "Auzite: {{names}}.",
+        "calibrating": "Ascult… (circa 8 s)",
+        "calibration-failed": "Calibrarea a eșuat: {{error}}",
+        "close": "Închide",
+        "delay": "Întârziere",
+        "failed": "Nu poate reda aici: {{error}}",
+        "fine-tune": "Ajustare",
+        "hint": "Sincronizează-le după ureche: întârzie difuzorul care cântă primul până sună ca unul singur. Bluetooth e de obicei cu 150–300 ms în urmă, AirPlay cu circa 2 s. {{shortcut}} arată / ascunde.",
+        "late": "Cântă cu circa {{ms}} ms întârziere",
+        "late-heard": "Cântă cu circa {{ms}} ms întârziere (auzit de microfon)",
+        "main": "Ieșirea principală",
+        "main-hint": "Cântă deja. Întârzie-o dacă celelalte difuzoare sunt în urma ei.",
+        "main-unknown": "Ieșirea acestui Mac",
+        "measuring": "Se măsoară cât de târziu cântă…",
+        "no-mic": "Nu e niciun microfon pe acest Mac pentru calibrare.",
+        "none": "Nu s-au găsit alte difuzoare. Conectează unul din setările Bluetooth sau Sunet și apare aici.",
+        "not-heard": "Nu s-au auzit: {{names}} (rămân pe ce raportează).",
+        "synced": "Sincronizate împreună",
+        "synced-hint": "Dacă muți unul, le muți pe toate cu aceeași valoare, ca să rămână împreună.",
+        "to-synced": "Sincronizat →",
+        "to-unsynced": "← Nesincronizat",
+        "unsynced": "Nesincronizate",
+        "unsynced-hint": "Potrivește-le aici pe fiecare, apoi mută-l la Sincronizate când sună împreună cu celelalte.",
+        "volume": "Volum"
+      }
+    },
     "in-app-menu": {
       "description": "Oferă barelor de meniu un aspect extravagant, întunecat sau de culoarea albumului",
       "menu": {
@@ -597,7 +635,24 @@
         "copy-link": "Copiază linkul pentru prieteni: {{link}}",
         "no-network": "Nu ești într-o rețea locală"
       },
-      "name": "Ascultă împreună"
+      "name": "Ascultă împreună",
+      "notice": {
+        "a-song": "o melodie",
+        "add": "{{name}} a adăugat „{{title}}” în coadă",
+        "auto-dj-off": "{{name}} a oprit Auto DJ",
+        "auto-dj-on": "{{name}} a pornit Auto DJ",
+        "joined": "{{name}} s-a alăturat",
+        "left": "{{name}} a ieșit",
+        "load-playlist": "{{name}} a pus playlistul „{{title}}”",
+        "move": "{{name}} a mutat „{{title}}” în coadă",
+        "next": "{{name}} a trecut la melodia următoare",
+        "pause": "{{name}} a pus pauză",
+        "play": "{{name}} a pus „{{title}}”",
+        "play-next": "{{name}} a pus „{{title}}” ca următoarea melodie",
+        "previous": "{{name}} s-a întors la melodia anterioară",
+        "remove": "{{name}} a scos „{{title}}” din coadă",
+        "resume": "{{name}} a reluat muzica"
+      }
     },
     "lumiastream": {
       "description": "Adaugă asistenta pentru Lumia Stream",

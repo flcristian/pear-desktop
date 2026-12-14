@@ -2,13 +2,16 @@
  * The server friends' browsers talk to, on the local network:
  *
  * - `GET /?k=token`: their page.
- * - `GET /events?k&c`: a live feed (server-sent events) of what plays,
+ * - `GET /events?k&c&v` (`v`: the friend, the same on each visit): a live feed (server-sent events) of what plays,
  *   the queue and Auto DJ (`state`), and the stream's offer (`offer`).
  * - `POST /listen`, `/stop`, `/answer` (`?k&c`): start / stop hearing the
  *   stream (WebRTC, set up through the renderer, which makes the sound).
+ * - `GET /radio?k&c`: the stream as plain audio, for friends outside the
+ *   network (through a tunnel), where WebRTC can't reach.
  * - `POST /rpc?k`: a control (`{ method, params }`), run in the renderer.
  *
- * Every request needs the link's token.
+ * Every request needs the link's token, and all but the page the friend's
+ * name (`n`).
  */
 import { randomBytes } from 'node:crypto';
 import {
@@ -30,7 +33,12 @@ import {
   LATENCY_CHANNEL,
   LEAVE_CHANNEL,
   MAX_LISTENERS,
+  MAX_NAME,
   OFFER_CHANNEL,
+  type Presence,
+  PRESENCE_CHANNEL,
+  RADIO_CHANNEL,
+  RADIO_DATA_CHANNEL,
   type Request,
   REQUEST_CHANNEL,
   type Response,
@@ -45,6 +53,12 @@ import type { ListenTogetherConfig } from './config';
 const TIMEOUT = 30_000;
 const MAX_BODY = 64 * 1024;
 const KEEPALIVE = 15_000;
+/** Gone this long (ms): they left (not a reload or a network hiccup). */
+const LEFT_AFTER = 8000;
+/** Plain audio sent at once to start with (about 2 s), against dropouts. */
+const RADIO_HEAD = 10;
+/** A friend this far behind (bytes) skips ahead. */
+const RADIO_BEHIND = 256 * 1024;
 
 let server: Server | undefined;
 let keepalive: NodeJS.Timeout | undefined;
@@ -52,12 +66,22 @@ let keepalive: NodeJS.Timeout | undefined;
 const feeds = new Map<string, ServerResponse>();
 /** The pages hearing the stream. */
 const listening = new Set<string>();
+/** Friends who are here: their open pages, and the wait once none is. */
+const present = new Map<string, { pages: number; timer?: NodeJS.Timeout }>();
+/** Friends hearing plain audio: their page, and whether it has begun. */
+const radios = new Map<ServerResponse, { client: string; begun: boolean }>();
+/** The last bits of plain audio. */
+let radioHead: Uint8Array[] = [];
 let lastState: State | undefined;
 let nextId = 1;
 const pending = new Map<
   number,
   { resolve: (response: Response) => void; timer: NodeJS.Timeout }
 >();
+
+/** A friend's name as shown: one line, not too long. */
+const cleanName = (name: string | null) =>
+  (name ?? '').replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, MAX_NAME);
 
 const push = (feed: ServerResponse, event: string, data: unknown) =>
   feed.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -96,9 +120,33 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
       await setConfig({ token });
     }
 
+    const isFull = (client: string) => {
+      const clients = new Set(listening);
+      for (const radio of radios.values()) clients.add(radio.client);
+      return !clients.has(client) && clients.size >= MAX_LISTENERS;
+    };
     const join = (client: string) => {
       const message: Join = { client, address: lanAddress() ?? '' };
       ipc.send(JOIN_CHANNEL, message);
+    };
+    const tell = (presence: Presence) => ipc.send(PRESENCE_CHANNEL, presence);
+    const arrive = (friend: string, name: string) => {
+      const here = present.get(friend);
+      if (here) {
+        clearTimeout(here.timer);
+        here.pages++;
+        return;
+      }
+      present.set(friend, { pages: 1 });
+      tell({ name, joined: true });
+    };
+    const depart = (friend: string, name: string) => {
+      const here = present.get(friend);
+      if (!here || --here.pages > 0) return;
+      here.timer = setTimeout(() => {
+        present.delete(friend);
+        tell({ name, joined: false });
+      }, LEFT_AFTER);
     };
     const leave = (client: string) => {
       listening.delete(client);
@@ -113,6 +161,19 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
       const feed = feeds.get(signal.client);
       if (feed) push(feed, 'offer', { sdp: signal.sdp });
     });
+    ipc.on(RADIO_DATA_CHANNEL, (data: Uint8Array) => {
+      if (!radios.size) return;
+      radioHead.push(data);
+      if (radioHead.length > RADIO_HEAD) radioHead.shift();
+      for (const [res, radio] of radios) {
+        if (radio.begun) {
+          if (res.writableLength < RADIO_BEHIND) res.write(data);
+        } else if (radioHead.length === RADIO_HEAD) {
+          radio.begun = true;
+          res.write(Buffer.concat(radioHead));
+        }
+      }
+    });
     ipc.on(RESPONSE_CHANNEL, (response: Response) => {
       const entry = pending.get(response.id);
       if (!entry) return;
@@ -121,7 +182,11 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
       entry.resolve(response);
     });
 
-    const call = (method: string, params: Record<string, unknown>) =>
+    const call = (
+      name: string,
+      method: string,
+      params: Record<string, unknown>,
+    ) =>
       new Promise<Response>((resolve) => {
         const id = nextId++;
         const timer = setTimeout(() => {
@@ -129,7 +194,7 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
           resolve({ id, error: 'The app did not answer' });
         }, TIMEOUT);
         pending.set(id, { resolve, timer });
-        const request: Request = { id, method, params };
+        const request: Request = { id, name, method, params };
         ipc.send(REQUEST_CHANNEL, request);
       });
 
@@ -157,6 +222,12 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
         return;
       }
 
+      const name = cleanName(url.searchParams.get('n'));
+      if (!name) {
+        reply(400, { error: 'Reload the page and add your name' });
+        return;
+      }
+
       if (req.method === 'GET' && url.pathname === '/events' && client) {
         res.writeHead(200, {
           'content-type': 'text/event-stream',
@@ -167,10 +238,33 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
         feeds.get(client)?.end();
         feeds.set(client, res);
         if (lastState) push(res, 'state', lastState);
+        const friend = url.searchParams.get('v') || client;
+        arrive(friend, name);
         req.on('close', () => {
+          depart(friend, name);
           if (feeds.get(client) !== res) return;
           feeds.delete(client);
           leave(client);
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && url.pathname === '/radio' && client) {
+        if (isFull(client)) {
+          reply(409, { error: `${MAX_LISTENERS} people are listening already` });
+          return;
+        }
+        res.writeHead(200, {
+          'content-type': 'audio/aac',
+          'cache-control': 'no-store',
+        });
+        res.flushHeaders();
+        radios.set(res, { client, begun: false });
+        ipc.send(RADIO_CHANNEL, true);
+        res.on('close', () => {
+          if (!radios.delete(res) || radios.size) return;
+          radioHead = [];
+          ipc.send(RADIO_CHANNEL, false);
         });
         return;
       }
@@ -188,7 +282,7 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
                 reply(400, { error: 'Not connected' });
                 return;
               }
-              if (!listening.has(client) && listening.size >= MAX_LISTENERS) {
+              if (isFull(client)) {
                 reply(409, {
                   error: `${MAX_LISTENERS} people are listening already`,
                 });
@@ -238,7 +332,7 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
                 body.params && typeof body.params === 'object'
                   ? (body.params as Record<string, unknown>)
                   : {};
-              const response = await call(body.method, params);
+              const response = await call(name, body.method, params);
               if (response.error) reply(500, { error: response.error });
               else reply(200, { result: response.result ?? null });
               return;
@@ -263,6 +357,11 @@ export const backend = createBackend<unknown, ListenTogetherConfig>({
       feed.end();
       feeds.delete(client);
     }
+    for (const { timer } of present.values()) clearTimeout(timer);
+    present.clear();
+    for (const res of radios.keys()) res.end();
+    radios.clear();
+    radioHead = [];
     server?.close();
     server = undefined;
     lastState = undefined;

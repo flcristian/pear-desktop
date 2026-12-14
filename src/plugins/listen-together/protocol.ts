@@ -16,6 +16,13 @@ export const RESPONSE_CHANNEL = 'listen-together:response';
 /** Main → renderer: how far behind a friend hears the stream. */
 export const LATENCY_CHANNEL = 'listen-together:latency';
 
+/** Main → renderer: a friend opened or left their page. */
+export const PRESENCE_CHANNEL = 'listen-together:presence';
+/** Main → renderer: start (true) or stop encoding the plain audio stream. */
+export const RADIO_CHANNEL = 'listen-together:radio';
+/** Renderer → main: the next bit of the plain audio stream (AAC). */
+export const RADIO_DATA_CHANNEL = 'listen-together:radio-data';
+
 export const DEFAULT_PORT = 26540;
 /** Friends listening at once, at most. */
 export const MAX_LISTENERS = 5;
@@ -24,6 +31,14 @@ export interface Latency {
   client: string;
   /** Seconds from the stream leaving the mix to the friend's speakers. */
   seconds: number;
+}
+
+/** A friend's name, at most this long. */
+export const MAX_NAME = 24;
+
+export interface Presence {
+  name: string;
+  joined: boolean;
 }
 
 export interface Join {
@@ -39,6 +54,8 @@ export interface Signal {
 
 export interface Request {
   id: number;
+  /** The friend's name. */
+  name: string;
   method: string;
   params: Record<string, unknown>;
 }

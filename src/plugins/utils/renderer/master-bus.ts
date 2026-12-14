@@ -9,6 +9,83 @@ interface Insert {
   output: AudioNode;
 }
 
+/** The longest the speakers can be held back, in seconds. */
+const MAX_SPEAKER_DELAY = 3;
+
+/** How long changing a delay takes, in seconds. */
+const SWAP = 0.06;
+
+/** One way through: the sound, held back, at its own level. */
+interface Line {
+  delay: DelayNode;
+  level: GainNode;
+}
+
+/**
+ * Holds the sound back, and changes how long without a sound: moving the
+ * delay of what's heard would bend the pitch, so the waiting line takes
+ * the new delay, then they swap, quickly.
+ */
+export class SwapDelay {
+  readonly input: GainNode;
+  readonly output: GainNode;
+  /** Both hear `input`; only the first is heard (the other waits). */
+  private lines: [Line, Line];
+  /** The lines are swapping until then (the context's time). */
+  private swapEnd = 0;
+  private timer?: ReturnType<typeof setTimeout>;
+
+  constructor(
+    private readonly context: BaseAudioContext,
+    max = MAX_SPEAKER_DELAY,
+  ) {
+    this.input = context.createGain();
+    this.output = context.createGain();
+    this.lines = [this.line(1, max), this.line(0, max)];
+  }
+
+  private line(level: number, max: number): Line {
+    const line = {
+      delay: this.context.createDelay(max),
+      level: this.context.createGain(),
+    };
+    line.level.gain.value = level;
+    this.input.connect(line.delay).connect(line.level).connect(this.output);
+    return line;
+  }
+
+  /** Hold the sound back by `seconds` from now on (up to the max). */
+  set(seconds: number) {
+    clearTimeout(this.timer);
+    const now = this.context.currentTime;
+    if (now < this.swapEnd) {
+      this.timer = setTimeout(() => this.set(seconds), SWAP * 1000);
+      return;
+    }
+    const [heard, waiting] = this.lines;
+    const max = heard.delay.delayTime.maxValue;
+    const target = Math.min(max, Math.max(0, seconds));
+    if (Math.abs(heard.delay.delayTime.value - target) < 0.0005) return;
+    waiting.delay.delayTime.value = target;
+    // A moment later, so the new delay is in place.
+    const start = now + 0.02;
+    const end = start + SWAP;
+    heard.level.gain.setValueAtTime(1, start);
+    heard.level.gain.linearRampToValueAtTime(0, end);
+    waiting.level.gain.setValueAtTime(0, start);
+    waiting.level.gain.linearRampToValueAtTime(1, end);
+    this.lines = [waiting, heard];
+    this.swapEnd = end;
+  }
+
+  /** Stop changing; disconnect it. */
+  stop() {
+    clearTimeout(this.timer);
+    this.input.disconnect();
+    this.output.disconnect();
+  }
+}
+
 interface Bus {
   context: BaseAudioContext;
   input: GainNode;
@@ -17,32 +94,40 @@ interface Bus {
   /** The node feeding the speakers (the last insert's output, or the input). */
   tail: AudioNode;
   /**
-   * Right before the speakers: holds the sound back (none by default), e.g.
-   * so a friend's stream and the speakers play at the same moment. Taps
-   * get the sound before it.
+   * After the inserts: holds every speaker back (none by default), e.g. so
+   * a friend's stream and the speakers play at the same moment. Taps get
+   * the sound before it.
    */
-  speakers: DelayNode;
+  hold: SwapDelay;
+  /**
+   * After `hold`, only for the app's own output: holds it back more, so
+   * slower speakers (Bluetooth) playing the same sound can catch up.
+   */
+  main: SwapDelay;
 }
-
-/** The longest the speakers can be held back, in seconds. */
-const MAX_SPEAKER_DELAY = 3;
 
 let bus: Bus | undefined;
 /** Nodes that hear exactly what the speakers do (e.g. a stream to share). */
 const taps = new Set<AudioNode>();
+/** Nodes that hear it held back like every speaker (other speakers). */
+const heldTaps = new Set<AudioNode>();
 const listeners = new Set<(context: BaseAudioContext) => void>();
 
 /** The bus's input (made the first time, for the app's audio context). */
 export const masterInput = (context: BaseAudioContext) => {
   if (bus?.context === context) return bus.input;
   const input = context.createGain();
-  const speakers = context.createDelay(MAX_SPEAKER_DELAY);
-  speakers.delayTime.value = 0;
-  speakers.connect(context.destination);
-  input.connect(speakers);
-  bus = { context, input, inserts: [], tail: input, speakers };
+  const hold = new SwapDelay(context);
+  const main = new SwapDelay(context);
+  input.connect(hold.input);
+  hold.output.connect(main.input);
+  main.output.connect(context.destination);
+  bus = { context, input, inserts: [], tail: input, hold, main };
   for (const tap of taps) {
     if (tap.context === context) input.connect(tap);
+  }
+  for (const tap of heldTaps) {
+    if (tap.context === context) hold.output.connect(tap);
   }
   for (const listener of listeners) listener(context);
   return input;
@@ -72,7 +157,8 @@ export const setMasterInsert = (
   if (!bus) return;
   const index = SLOTS.indexOf(slot);
   if (bus.inserts[index] === insert) return;
-  const { input, speakers } = bus;
+  const { input } = bus;
+  const speakers = bus.hold.input;
   // Only the chain's own link: other taps on the input (Auto DJ's
   // analyser) stay connected.
   const first = bus.inserts.find(Boolean)?.input ?? speakers;
@@ -117,23 +203,23 @@ export const tapMasterOutput = (tap: AudioNode) => {
 };
 
 /**
- * How long the speakers take to change to a new delay, in seconds: slowly,
- * as the pitch bends while it changes.
+ * Feed the sound held back like every speaker (by `setSpeakerDelay`, not
+ * `setMainOutputDelay`) into `tap` too, e.g. to play it on other speakers
+ * (it must belong to the bus's context). Returns how to stop.
  */
-const DELAY_GLIDE = 1.5;
-
-/**
- * Hold the speakers back by `seconds` (taps aren't): it glides there, so
- * the music doesn't jump.
- */
-export const setSpeakerDelay = (seconds: number) => {
-  if (!bus) return;
-  const { context, speakers } = bus;
-  const target = Math.min(MAX_SPEAKER_DELAY, Math.max(0, seconds));
-  speakers.delayTime.cancelScheduledValues(context.currentTime);
-  speakers.delayTime.setTargetAtTime(
-    target,
-    context.currentTime,
-    DELAY_GLIDE / 3,
-  );
+export const tapHeldOutput = (tap: AudioNode) => {
+  heldTaps.add(tap);
+  if (bus?.context === tap.context) bus.hold.output.connect(tap);
+  return () => {
+    heldTaps.delete(tap);
+    try {
+      bus?.hold.output.disconnect(tap);
+    } catch {}
+  };
 };
+
+/** Hold every speaker back by `seconds` (taps aren't). */
+export const setSpeakerDelay = (seconds: number) => bus?.hold.set(seconds);
+
+/** Hold the app's own output back by `seconds` more (no tap is). */
+export const setMainOutputDelay = (seconds: number) => bus?.main.set(seconds);

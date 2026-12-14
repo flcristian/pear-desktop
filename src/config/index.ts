@@ -10,6 +10,13 @@ const deepmerge = deepmergeCustom({
   mergeArrays: false,
 });
 
+/**
+ * Saved settings over their defaults. A saved list replaces the default
+ * one: joined, an unticked item (a default) would come back on every load.
+ */
+export const withDefaults = <T extends object>(defaults: T, saved: object) =>
+  deepmerge(defaults, saved);
+
 export { defaultConfig } from './defaults';
 export * as plugins from './plugins';
 
