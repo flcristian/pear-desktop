@@ -11,6 +11,10 @@
  */
 import { t } from '@/i18n';
 import {
+  TRANSITION_STYLES,
+  type TransitionStyle,
+} from '@/plugins/seamless-crossfade/settings';
+import {
   type AutoDjEvent,
   type AutoDjMatch,
   type AutoDjSong,
@@ -131,6 +135,11 @@ const styleName = (style: string) =>
 export interface AutoDjPanelOptions {
   /** It's in a window of its own (filling it). */
   ownWindow?: boolean;
+  /**
+   * It's part of a page (the player page's dashboard, under the song's
+   * image): no window around it, laid out in one column.
+   */
+  embedded?: boolean;
   /** Pop it out into a window of its own. */
   popOut?: () => void;
 }
@@ -160,6 +169,15 @@ export class AutoDjPanel {
     return this.source.settings();
   }
 
+  /** Not a floating window (its own window, or part of a page). */
+  private get fixed() {
+    return !!(this.options.ownWindow || this.options.embedded);
+  }
+
+  /** Part of a page: scrolled into view (its live drawing only then). */
+  private inView = true;
+  private viewWatch?: IntersectionObserver;
+
   private change(patch: Partial<SoundSettings>) {
     this.source.act({ type: 'change', patch });
   }
@@ -169,7 +187,8 @@ export class AutoDjPanel {
     else this.open();
   }
 
-  open() {
+  /** Show it: floating over the app, or (embedded) at the end of `parent`. */
+  open(parent: Element = document.body) {
     if (this.host) return;
     const host = document.createElement('auto-dj-panel');
     const shadow = host.attachShadow({ mode: 'open' });
@@ -182,7 +201,7 @@ export class AutoDjPanel {
         if (
           type === 'keydown' &&
           keyboard.key === 'Escape' &&
-          !this.options.ownWindow
+          !this.fixed
         ) {
           this.close();
         }
@@ -190,8 +209,15 @@ export class AutoDjPanel {
     }
     shadow.innerHTML = `<style>${styles}</style>`;
     if (this.options.ownWindow) host.classList.add('own-window');
+    if (this.options.embedded) {
+      host.classList.add('embedded');
+      this.viewWatch = new IntersectionObserver((entries) => {
+        this.inView = entries.some((entry) => entry.isIntersecting);
+      });
+      this.viewWatch.observe(host);
+    }
     this.host = host;
-    document.body.append(host);
+    parent.append(host);
     this.render();
     this.unlisten = this.source.onLog((event) => this.addLog(event));
     window.addEventListener('resize', this.onWindowResize);
@@ -207,6 +233,9 @@ export class AutoDjPanel {
     this.unlisten = undefined;
     this.resizer?.disconnect();
     this.resizer = undefined;
+    this.viewWatch?.disconnect();
+    this.viewWatch = undefined;
+    this.inView = true;
     this.host?.remove();
     this.host = undefined;
     this.cells = [];
@@ -219,7 +248,8 @@ export class AutoDjPanel {
     this.stopLoop();
     const loop = (now: number) => {
       this.frame = requestAnimationFrame(loop);
-      if (this.place.mode === 'full' || this.options.ownWindow) {
+      if (!this.inView) return;
+      if (this.place.mode === 'full' || this.fixed) {
         this.drawSpectrum();
       }
       this.showBeat();
@@ -246,7 +276,7 @@ export class AutoDjPanel {
   private applyPlace() {
     const host = this.host;
     const win = host?.shadowRoot?.querySelector<HTMLElement>('.window');
-    if (!host || !win || this.options.ownWindow) return;
+    if (!host || !win || this.fixed) return;
     const mini = this.place.mode === 'mini';
     const width = Math.min(this.place.width, window.innerWidth - (2 * MARGIN));
     win.style.width = `${width}px`;
@@ -308,7 +338,7 @@ export class AutoDjPanel {
     this.miniCells = [];
     this.moveButtons.clear();
     this.beatShown = '';
-    const own = !!this.options.ownWindow;
+    const own = this.fixed;
     const mini = !own && this.place.mode === 'mini';
     this.matchesShown = '';
 
@@ -442,6 +472,29 @@ export class AutoDjPanel {
     f.nextMeta = el('div', 'meta');
     f.transition = el('div', 'transition');
     f.nextStart = el('div', 'meta');
+    // The transition into it: Auto DJ's pick, or one chosen here.
+    const mix = el('label', 'play-from');
+    const mixSelect = document.createElement('select');
+    mixSelect.replaceChildren(
+      ...['', ...TRANSITION_STYLES].map((style) => {
+        const node = document.createElement('option');
+        node.value = style;
+        node.textContent = style ? styleName(style) : t(key('transition-auto'));
+        return node;
+      }),
+    );
+    mixSelect.addEventListener('change', () => {
+      const videoId = mixSelect.dataset.videoId;
+      if (!videoId) return;
+      this.source.act({
+        type: 'choose-transition',
+        videoId,
+        style: (mixSelect.value || undefined) as TransitionStyle | undefined,
+      });
+    });
+    f.mixSelect = mixSelect;
+    mix.title = t(key('transition-pick-hint'));
+    mix.append(el('span', '', t(key('transition-pick'))), mixSelect);
     const backToggle = el('label', 'eq-toggle back-toggle');
     const backInput = document.createElement('input');
     backInput.type = 'checkbox';
@@ -477,6 +530,7 @@ export class AutoDjPanel {
       f.nextMeta,
       f.transition,
       f.nextStart,
+      mix,
       from,
       backToggle,
       queueToggle,
@@ -627,7 +681,7 @@ export class AutoDjPanel {
     this.host.shadowRoot?.querySelector('.window')?.classList.toggle('is-off', !on);
     const status: AutoDjStatus = this.source.status();
     const sound = this.source.sound();
-    if (this.place.mode === 'mini' && !this.options.ownWindow) {
+    if (this.place.mode === 'mini' && !this.fixed) {
       this.showMini(status, sound);
       return;
     }
@@ -774,6 +828,13 @@ export class AutoDjPanel {
       : next
         ? t(key('transition-default'))
         : '';
+    const mixSelect = f.mixSelect as HTMLSelectElement;
+    mixSelect.disabled = !next;
+    mixSelect.dataset.videoId = next?.videoId ?? '';
+    // (Not while it's being picked from.)
+    if (this.host?.shadowRoot?.activeElement !== mixSelect) {
+      mixSelect.value = next?.chosen ? (next.transition?.style ?? '') : '';
+    }
     f.nextStart.textContent =
       next?.startAt !== undefined
         ? t(key('starts-at'), { time: clockTime(next.startAt) })
@@ -820,7 +881,7 @@ export class AutoDjPanel {
 
   /** The phrase meter: beats gone, the beat now, the move's beats. */
   private showBeat() {
-    const mini = this.place.mode === 'mini' && !this.options.ownWindow;
+    const mini = this.place.mode === 'mini' && !this.fixed;
     const cells = mini ? this.miniCells : this.cells;
     if (!cells.length) return;
     const sound = this.source.sound();
@@ -1059,6 +1120,21 @@ const styles = `
   :host(.own-window) .window { border: none; border-radius: 0; box-shadow: none; resize: none; }
   :host(.own-window) .titlebar { cursor: default; }
   :host(.own-window) .footer { display: none; }
+  /* The player page's dashboard: in the page's flow, one column, the page
+     scrolls it (the matches last). */
+  :host(.embedded) { position: static; width: 100%; }
+  :host(.embedded) .window {
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    resize: none;
+    box-shadow: none;
+    background: rgba(255, 255, 255, 0.03);
+  }
+  :host(.embedded) .titlebar { cursor: default; }
+  :host(.embedded) .footer { display: none; }
+  :host(.embedded) .body { flex-direction: column; }
+  :host(.embedded) .main-col, :host(.embedded) .side { flex: none; overflow: visible; }
   .titlebar {
     flex: none;
     display: flex;

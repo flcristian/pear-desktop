@@ -220,7 +220,12 @@ const initHook = async (win: BrowserWindow) => {
       const isEqual = deepEqual(oldPluginConfigList[id], newPluginConfig);
 
       if (!isEqual) {
-        const oldConfig = oldPluginConfigList[id] as PluginConfig;
+        // Unsaved settings are the plugin's defaults: a plugin on by default
+        // saving its first setting wasn't just turned on.
+        const oldConfig = deepmerge(
+          allPluginStubs[id].config ?? { enabled: false },
+          oldPluginConfigList[id] ?? {},
+        ) as PluginConfig;
         const config = deepmerge(
           allPluginStubs[id].config ?? { enabled: false },
           newPluginConfig ?? {},

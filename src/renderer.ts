@@ -464,6 +464,8 @@ const main = async () => {
     await forceUnloadRendererPlugin(id);
   });
   window.ipcRenderer.on('plugin:enable', async (_event, id: string) => {
+    // Already running: starting it again would leave the first copy going.
+    if (getLoadedRendererPlugin(id)) return;
     await forceLoadRendererPlugin(id);
     if (api) {
       const plugin = getLoadedRendererPlugin(id);

@@ -72,31 +72,92 @@ export const tempoMatches = (
   tolerance = MATCHABLE,
 ) => tempoGap(playing, next) <= Math.log2(1 + tolerance);
 
-/** The transition that suits going from `playing` to `next`. */
+/**
+ * How many beats a style lasts between two songs: long blends when their
+ * tempos match, short ones when they don't (none: the style's shortest).
+ */
+const beatsFor = (
+  style: TransitionStyle,
+  matchable: boolean,
+  keysMix: boolean,
+): number | undefined => {
+  switch (style) {
+    case 'bass-swap':
+      return matchable && keysMix ? 32 : 16;
+    case 'fade':
+      return matchable ? (keysMix ? 32 : 16) : 8;
+    case 'filter':
+      return matchable ? 16 : 8;
+    case 'loop-out':
+      return matchable ? 16 : 8;
+    case 'echo-out':
+      return 8;
+    case 'fireworks':
+      return 8;
+    case 'tape-stop':
+      return 2;
+    case 'filter-stop':
+    case 'stop-filter':
+      return undefined;
+  }
+};
+
+/**
+ * Between songs that don't beat-match and are about as lively: these take
+ * turns (a new pair never gets the style the pair before got).
+ */
+const FALLBACK_STYLES: TransitionStyle[] = [
+  'echo-out',
+  'filter',
+  'fade',
+  'tape-stop',
+];
+/** Tape stop as one of them: long enough to hear it wind down. */
+const FALLBACK_TAPE_BEATS = 4;
+/** Each pair's pick, kept: it's asked for again and again (the view…). */
+const fallbackPicks = new WeakMap<Tempo, WeakMap<Tempo, TransitionStyle>>();
+let lastFallback = -1;
+
+const fallbackStyle = (playing: Tempo, next: Tempo) => {
+  let picks = fallbackPicks.get(playing);
+  if (!picks) {
+    picks = new WeakMap();
+    fallbackPicks.set(playing, picks);
+  }
+  let style = picks.get(next);
+  if (!style) {
+    lastFallback = (lastFallback + 1) % FALLBACK_STYLES.length;
+    style = FALLBACK_STYLES[lastFallback];
+    picks.set(next, style);
+  }
+  return style;
+};
+
+/**
+ * The transition that suits going from `playing` to `next`; with `style`,
+ * only its length is picked (the style was chosen by hand).
+ */
 export const transitionBetween = (
   playing: Tempo,
   next: Tempo,
+  chosen?: TransitionStyle,
 ): TransitionOverride => {
   const matchable = tempoGap(playing, next) <= Math.log2(1 + MATCHABLE);
   const keysMix =
     !playing.key || !next.key || keysFit(playing.key, next.key);
   const energy = (energyOf(next) || 1e-9) / (energyOf(playing) || 1e-9);
   let style: TransitionStyle;
-  let beats: number | undefined;
-  if (matchable) {
-    // Beat-matched: a long bass-swap blend, or a filter blend that hides
-    // clashing keys.
-    style = keysMix ? 'bass-swap' : 'filter';
-    beats = keysMix ? 32 : 16;
-  } else if (energy < CALMER) {
-    style = 'echo-out';
-    beats = 8;
-  } else if (energy > LIVELIER) {
-    style = 'filter-stop';
-  } else {
-    style = 'tape-stop';
-    beats = 2;
-  }
+  if (chosen) style = chosen;
+  // Beat-matched: a long bass-swap blend, or a filter blend that hides
+  // clashing keys.
+  else if (matchable) style = keysMix ? 'bass-swap' : 'filter';
+  else if (energy < CALMER) style = 'echo-out';
+  else if (energy > LIVELIER) style = 'filter-stop';
+  else style = fallbackStyle(playing, next);
+  const beats =
+    !chosen && style === 'tape-stop' && !matchable
+      ? FALLBACK_TAPE_BEATS
+      : beatsFor(style, matchable, keysMix);
   const range = STYLE_LENGTHS[style];
   const seconds = beats === undefined ? range.min : (beats * 60) / playing.bpm;
   return {

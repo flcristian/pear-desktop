@@ -41,6 +41,8 @@ export interface AutoDjStatus {
   next?: AutoDjSong & {
     /** The transition into it (style, seconds), if one was picked. */
     transition?: { style: string; length: number };
+    /** That transition was chosen by hand (not Auto DJ's pick). */
+    chosen?: boolean;
     /** Where it starts playing (song seconds). */
     startAt?: number;
     /** It's the song before, coming back (a later part of it). */
@@ -118,6 +120,14 @@ export interface DjFeatures {
   upcomingTransition: () => UpcomingTransition | undefined;
   /** The transition under way (`startedAt`: `performance.now()`). */
   runningTransition: () => RunningTransition | undefined;
+  /**
+   * Mix into `videoId` with this style (its usual length); none: Auto DJ
+   * picks again. Whether it applies (not once the mix is under way).
+   */
+  chooseTransition: (
+    videoId: string,
+    style: TransitionStyle | undefined,
+  ) => boolean;
   /** Move where the playing song ends; `undefined`: until its end. */
   setPartEnd: (end: number | undefined) => void;
   getCrossfadeConfig: () => SeamlessCrossfadeConfig;

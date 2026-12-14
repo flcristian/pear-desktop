@@ -19,6 +19,7 @@ import { AUTO_DJ_CHANNELS } from './auto-dj-channels';
 
 import type { AutoDjSound, AutoDjSoundStatus, Effect } from './auto-dj';
 import type { Move, SoundSettings } from './settings';
+import type { TransitionStyle } from '@/plugins/seamless-crossfade/settings';
 
 /** The spectrum and Auto DJ's curve: at these frequencies (Hz). */
 export const LOW_HZ = 20;
@@ -35,7 +36,8 @@ export type AutoDjAction =
   | { type: 'play-next'; videoId: string }
   | { type: 'back-with'; videoId: string }
   | { type: 'clear-queue' }
-  | { type: 'load-playlist'; playlistId: string };
+  | { type: 'load-playlist'; playlistId: string }
+  | { type: 'choose-transition'; videoId: string; style?: TransitionStyle };
 
 /** A playlist it can play from. */
 export interface AutoDjPlaylist {
@@ -168,6 +170,9 @@ export class LocalSource implements AutoDjSource {
         break;
       case 'load-playlist':
         features?.loadPlaylist(action.playlistId)?.catch(console.warn);
+        break;
+      case 'choose-transition':
+        features?.chooseTransition(action.videoId, action.style);
         break;
     }
   }

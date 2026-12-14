@@ -11,6 +11,7 @@ import { startAutoDjWindow } from './auto-dj-window';
 import { backend } from './backend';
 import { SoundChain } from './chain';
 import { isToggleShortcut, SoundPanel } from './panel';
+import { PlayerDashboard } from './player-dashboard';
 import {
   DEFAULT_SOUND,
   heardSound,
@@ -51,6 +52,7 @@ export default createPlugin<
     chain?: SoundChain;
     autoDj?: AutoDjSound;
     autoDjPanel?: AutoDjPanel;
+    dashboard?: PlayerDashboard;
     api?: MusicPlayer;
     panel?: SoundPanel;
     onKeyDown?: (event: KeyboardEvent) => void;
@@ -114,6 +116,9 @@ export default createPlugin<
           ipc.send(AUTO_DJ_CHANNELS.open);
         },
       });
+      // Under the song's image on the player page, while Auto DJ is on.
+      this.dashboard = new PlayerDashboard(source);
+      this.dashboard.start();
       // The view's own window: sent its past log, then what to show, live;
       // what's clicked there is done here.
       ipc.on(AUTO_DJ_CHANNELS.ready, () => {
@@ -177,6 +182,8 @@ export default createPlugin<
       this.autoDjPanel?.close();
       this.autoDjPanel = undefined;
       registerAutoDjControl(undefined);
+      this.dashboard?.stop();
+      this.dashboard = undefined;
       this.chain?.stop();
       this.autoDj?.stop();
       this.autoDj = undefined;

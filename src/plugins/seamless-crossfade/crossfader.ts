@@ -382,6 +382,28 @@ export class Crossfader {
     };
   }
 
+  /**
+   * The transition into the next song changed (chosen by hand): plan its
+   * start again. False once the mix is under way (too late to change).
+   */
+  replan() {
+    if (this.runningTransition()) return false;
+    // This song's mix already started (its preroll); an earlier song's
+    // plan doesn't count.
+    const playing = this.api.getVideoData()?.video_id;
+    const started = this.autoSkippedFor;
+    if (
+      started &&
+      this.skipPlan?.key === started &&
+      started.startsWith(`${playing}@`)
+    ) {
+      return false;
+    }
+    this.skipPlan = undefined;
+    this.settled = undefined;
+    return true;
+  }
+
   /** The automatic transition whose start is planned, as planned. */
   private settled?: {
     outgoing: string;

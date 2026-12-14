@@ -12,8 +12,14 @@ import { DjShuffle } from './dj-shuffle';
 import { Leveler } from './leveler';
 import { MirrorManager } from './mirror';
 import { PlayFrom } from './play-from';
+import { versionsOf } from './queue';
 import { RowButtons } from './row-buttons';
-import { defaultConfig, type SeamlessCrossfadeConfig } from './settings';
+import {
+  defaultConfig,
+  type SeamlessCrossfadeConfig,
+  STYLE_LENGTHS,
+  type TransitionStyle,
+} from './settings';
 import { renderSettings } from './settings-section';
 import { TransitionView } from './transition-view';
 
@@ -143,6 +149,13 @@ export default createPlugin<
           this.autoDj?.notePick(videoId, transition);
         },
       );
+      // Styles chosen in Auto DJ's view for the change into a song: Auto DJ
+      // still picks how long it lasts (and where it starts).
+      const stylePrefs = new Map<string, TransitionStyle>();
+      const preferredStyle = (videoId: string) =>
+        versionsOf(videoId)
+          .map((id) => stylePrefs.get(id))
+          .find((style) => style !== undefined);
       this.autoDj = new AutoDj(
         api,
         {
@@ -151,6 +164,8 @@ export default createPlugin<
           partEnd: (videoId) => parts.intervalEnd(videoId),
           setPartEnd: (end) => parts.setPartEnd(end),
           transitionFor: (videoId) => this.crossfader?.transitionFor?.(videoId, false),
+          chosenTransition: (videoId) =>
+            parts.chosenTransition(videoId) || !!preferredStyle(videoId),
           lead: () => this.crossfader?.transitionLead(),
           suggest: (videoId, transition) =>
             parts.suggestTransition(videoId, transition),
@@ -194,14 +209,19 @@ export default createPlugin<
         leveler.fireworks(seconds, volume);
       this.mirrors.onDispose = (audio) => leveler.release(audio);
       // Auto DJ picks every transition (from the two songs, as they mix)
-      // but one chosen in "Play from…".
+      // but one chosen in "Play from…"; with a style chosen in its view,
+      // it picks that style's length.
       const crossfader = this.crossfader;
       this.crossfader.transitionFor = (videoId, consume) => {
         const autoDj = this.autoDj;
         const outgoing = crossfader.playingId;
+        const handPicked = parts.chosenTransition(videoId);
+        const style = handPicked ? undefined : preferredStyle(videoId);
+        if (consume) for (const id of versionsOf(videoId)) stylePrefs.delete(id);
         const picked =
-          autoDj?.running && outgoing && !parts.chosenTransition(videoId)
-            ? autoDj.pickTransition(outgoing, videoId)
+          autoDj?.running && outgoing && !handPicked
+            ? (autoDj.pickTransition(outgoing, videoId, style) ??
+              (style && { style, length: STYLE_LENGTHS[style].value }))
             : undefined;
         const chosen = parts.transitionFor(videoId, consume);
         if (!picked) return chosen;
@@ -231,6 +251,12 @@ export default createPlugin<
         transitionLead: () => this.crossfader?.transitionLead(),
         upcomingTransition: () => this.crossfader?.upcomingTransition(),
         runningTransition: () => this.crossfader?.runningTransition(),
+        chooseTransition: (videoId, style) => {
+          if (!this.crossfader?.replan()) return false;
+          for (const id of versionsOf(videoId)) stylePrefs.delete(id);
+          if (style) stylePrefs.set(videoId, style);
+          return true;
+        },
         setPartEnd: (end) => playFrom.setPartEnd(end),
         getCrossfadeConfig: () => this.config,
         setCrossfadeConfig: (changes) => this.saveConfig?.(changes),

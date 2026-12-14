@@ -43,7 +43,7 @@ import {
 } from './queue';
 
 import type { Interval } from './play-from';
-import type { TransitionOverride } from './settings';
+import type { TransitionOverride, TransitionStyle } from './settings';
 import type { MusicPlayer } from '@/types/music-player';
 
 /** How often the queue and the playing song are looked at, in ms. */
@@ -86,6 +86,8 @@ export interface AutoDjParts {
   setPartEnd: (end: number | undefined) => void;
   /** The transition picked into this song, if any (not used up). */
   transitionFor: (videoId: string) => TransitionOverride | undefined;
+  /** Whether the transition into this song was chosen by hand. */
+  chosenTransition: (videoId: string) => boolean;
   /** How long before the playing song's end the mix starts (s). */
   lead: () => number | undefined;
   /** Mix into this song like so (when it comes next). */
@@ -185,14 +187,16 @@ export class AutoDj {
    * How to mix from `outgoing` into `incoming` (every change while it's
    * on: the next song, Next, Play now / next): from their tempo, key and
    * energy. Either not analysed yet: none (the settings' transition).
+   * With `style` (chosen by hand), only its length.
    */
   pickTransition(
     outgoing: string,
     incoming: string,
+    style?: TransitionStyle,
   ): TransitionOverride | undefined {
     const from = tempoOf(outgoing);
     const to = tempoOf(incoming);
-    return from && to ? transitionBetween(from, to) : undefined;
+    return from && to ? transitionBetween(from, to, style) : undefined;
   }
 
   /** DJ shuffle picked the next song (and how to mix into it). */
@@ -254,6 +258,7 @@ export class AutoDj {
         ? {
             ...song(next),
             transition: this.parts.transitionFor(next),
+            chosen: this.parts.chosenTransition(next),
             startAt: plan?.part.start,
             back:
               !!this.back?.queued &&
