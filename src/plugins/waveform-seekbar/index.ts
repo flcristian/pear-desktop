@@ -1,4 +1,5 @@
 import { t } from '@/i18n';
+import { upcomingSongs } from '@/plugins/seamless-crossfade/queue';
 import {
   createToggle,
   registerSettingsSection,
@@ -7,14 +8,22 @@ import { watchVideo } from '@/plugins/utils/renderer/video-watcher';
 import { createPlugin } from '@/utils';
 
 import { backend } from './backend';
-import { SOURCE_CHANNEL } from './channel';
+import {
+  type CapturedAudio,
+  type CapturedPiece,
+  type CaptureProgress,
+  Rank,
+} from './capture';
+import { PRIORITY_CHANNEL, PROGRESS_CHANNEL, SOURCE_CHANNEL } from './channel';
 import { loadSung } from './lyrics';
 import {
   AudioSources,
   computePeaks,
+  loadPeaks,
+  partialPeaks,
   peaksCache,
   rememberPeaks,
-  setUrlResolver,
+  setAudioResolver,
 } from './peaks';
 import { guessSung } from './vocals';
 import { Waveform } from './waveform';
@@ -43,6 +52,16 @@ export default createPlugin<
     setConfig?: (config: Partial<WaveformSeekbarConfig>) => unknown;
     sources: AudioSources;
     loading: Set<string>;
+    /** The playing song, once asked of the hidden window (asked once). */
+    asked?: string;
+    /** The next song, once asked to be loaded ahead. */
+    askedNext?: string;
+    preloadNext: (playing: string) => void;
+    /** The playing song's pieces so far, while the hidden window loads it. */
+    partial?: { videoId: string; pieces: CapturedPiece[]; drawing: boolean };
+    removeProgress?: () => void;
+    onProgress: (progress: CaptureProgress) => void;
+    drawPartial: () => void;
     api?: MusicPlayer;
     waveform?: Waveform;
     songId?: string;
@@ -71,10 +90,15 @@ export default createPlugin<
 
     async start({ getConfig, setConfig, ipc }) {
       this.sources.start();
-      setUrlResolver(
-        (videoId) =>
-          ipc.invoke(SOURCE_CHANNEL, videoId) as Promise<string | null>,
+      setAudioResolver(
+        (videoId, rank) =>
+          ipc.invoke(SOURCE_CHANNEL, videoId, rank) as Promise<CapturedAudio | null>,
+        (videoId, rank) => ipc.send(PRIORITY_CHANNEL, videoId, rank),
       );
+      ipc.on(PROGRESS_CHANNEL, (progress: CaptureProgress) =>
+        this.onProgress(progress),
+      );
+      this.removeProgress = () => ipc.removeAllListeners(PROGRESS_CHANNEL);
       this.setConfig = setConfig;
       this.config = { ...this.config, ...(await getConfig()) };
 
@@ -169,14 +193,28 @@ export default createPlugin<
           waveform.setSung(sung.length ? sung : guessSung(songId));
         });
       }
+      this.preloadNext(songId);
       if (peaksCache.has(songId) || this.loading.has(songId)) return;
 
       const length = Number(
         api.getPlayerResponse()?.videoDetails?.lengthSeconds,
       );
       const source = length > 0 ? this.sources.find(length) : undefined;
-      // The stream isn't known yet; try again on the next timeupdate.
-      if (!source) return;
+      if (!source) {
+        // Streamed in pieces (no whole-file URL): the hidden window loads
+        // it whole, before anything else (asked once while it plays).
+        if (this.asked === songId) return;
+        this.asked = songId;
+        this.loading.add(songId);
+        loadPeaks(songId, Rank.Playing)
+          .then((peaks) => {
+            if (!peaks || this.songId !== songId) return;
+            waveform.setPeaks(peaks);
+            if (!this.timedLyrics) waveform.setSung(guessSung(songId));
+          })
+          .finally(() => this.loading.delete(songId));
+        return;
+      }
 
       this.loading.add(songId);
       computePeaks(source, songId)
@@ -190,9 +228,56 @@ export default createPlugin<
         .finally(() => this.loading.delete(songId));
     },
 
+    /** Load the song after `playing` right after it (once per song). */
+    preloadNext(playing) {
+      const next = upcomingSongs(playing)[0]?.[0];
+      if (!next || next === this.askedNext) return;
+      this.askedNext = next;
+      if (!peaksCache.has(next)) loadPeaks(next, Rank.Next).catch(() => {});
+    },
+
+    /** Pieces of a song loading: the playing one's waveform so far. */
+    onProgress({ videoId, pieces }) {
+      if (videoId !== this.songId || peaksCache.has(videoId)) return;
+      if (this.partial?.videoId !== videoId) {
+        this.partial = { videoId, pieces: [], drawing: false };
+      }
+      this.partial.pieces.push(...pieces);
+      this.drawPartial();
+    },
+
+    drawPartial() {
+      const partial = this.partial;
+      const length = this.api?.getDuration();
+      if (!partial || partial.drawing || !this.waveform || !(length && length > 0)) {
+        return;
+      }
+      partial.drawing = true;
+      const count = partial.pieces.length;
+      partialPeaks(partial.pieces, length)
+        .then((peaks) => {
+          const { videoId } = partial;
+          // (Not over the whole waveform, once it's there.)
+          if (!peaks || this.songId !== videoId || peaksCache.has(videoId)) {
+            return;
+          }
+          this.waveform?.setPeaks(peaks);
+        })
+        .catch(() => {})
+        .finally(() => {
+          partial.drawing = false;
+          // More came while drawing: again.
+          if (partial.pieces.length > count && this.partial === partial) {
+            this.drawPartial();
+          }
+        });
+    },
+
     stop() {
       this.sources.stop();
-      setUrlResolver(undefined);
+      setAudioResolver(undefined);
+      this.removeProgress?.();
+      this.partial = undefined;
       if (this.onKeyDown) {
         window.removeEventListener('keydown', this.onKeyDown, true);
       }

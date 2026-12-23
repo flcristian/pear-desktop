@@ -45,8 +45,6 @@ export interface AutoDjStatus {
     chosen?: boolean;
     /** Where it starts playing (song seconds). */
     startAt?: number;
-    /** It's the song before, coming back (a later part of it). */
-    back?: boolean;
   };
 }
 
@@ -60,15 +58,11 @@ export interface AutoDjMatch extends AutoDjSong {
   next: boolean;
   /** Its cover (URL). */
   thumbnail?: string;
-  /** Going back and forth with it can be started now. */
-  canBack: boolean;
   /** From the playlist playing (nothing queued matches), not the queue. */
 }
 
 /** Auto DJ's options for the songs. */
 export interface AutoDjOptions {
-  /** Now and then go back to the song before (A → B → A). */
-  backAndForth: boolean;
   /** Only the queued songs: autoplay's suggestions aren't mixed or added. */
   queueOnly: boolean;
   /**
@@ -140,8 +134,6 @@ export interface DjFeatures {
   autoDjMatches: () => AutoDjMatch[];
   /** Mix into this song after the playing one. */
   autoDjPlayNext: (videoId: string) => void;
-  /** Go back and forth with this song (playing → it → back). */
-  autoDjBackWith: (videoId: string) => void;
   /** Take every song after the playing one out of the queue. */
   clearQueue: () => void;
   /** Put a playlist's songs (not played yet) in the queue after the playing one. */

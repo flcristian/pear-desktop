@@ -191,16 +191,11 @@ export class DjShuffle {
   private timer?: ReturnType<typeof setInterval>;
   /** The playing song already given a next song. */
   private arranged?: string;
-  /** Songs whose next song is already chosen (Auto DJ going back). */
+  /** Songs whose next song is already chosen (picked by hand in Auto DJ). */
   private readonly held = new Set<string>();
   private run = 0;
   /** Songs never to pick (Auto DJ: those that played already). */
   skip: (videoId: string) => boolean = () => false;
-  /**
-   * Whether it moves the best match up the queue. Off (Auto DJ): the queue
-   * keeps its order, it only picks the transition into the next song.
-   */
-  reorder = true;
 
   constructor(
     private readonly api: MusicPlayer,
@@ -237,7 +232,7 @@ export class DjShuffle {
   /** Leave this song's next song alone while it plays (again: release). */
   hold(videoId: string) {
     this.held.add(videoId);
-    // The song before comes back after it: it gets a next song again then.
+    // Looked at again: a held song keeps the next song it has.
     this.arranged = undefined;
   }
 
@@ -294,9 +289,9 @@ export class DjShuffle {
     if (!current) return;
     let best: { id: string; score: number } | undefined;
     const upcoming = upcomingSongs(this.api.getVideoData()?.video_id);
-    for (const ids of this.reorder ? upcoming : upcoming.slice(0, 1)) {
+    for (const ids of upcoming) {
       const id = ids.find((version) => this.songs.has(version));
-      if (!id || (this.reorder && ids.some((version) => this.skip(version)))) {
+      if (!id || ids.some((version) => this.skip(version))) {
         continue;
       }
       const tempo = tempoOf(id);

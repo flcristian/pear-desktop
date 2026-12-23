@@ -104,6 +104,8 @@ interface Bus {
    * slower speakers (Bluetooth) playing the same sound can catch up.
    */
   main: SwapDelay;
+  /** After `main`: the app's own output's own sound, if any. */
+  mainInsert?: Insert;
 }
 
 let bus: Bus | undefined;
@@ -220,6 +222,28 @@ export const tapHeldOutput = (tap: AudioNode) => {
 
 /** Hold every speaker back by `seconds` (taps aren't). */
 export const setSpeakerDelay = (seconds: number) => bus?.hold.set(seconds);
+
+/**
+ * Put these nodes between the app's own output (after its delay) and the
+ * speakers it plays on (none: nothing there). Only it hears them.
+ */
+export const setMainOutputInsert = (insert: Insert | undefined) => {
+  if (!bus || bus.mainInsert === insert) return;
+  const { context, main } = bus;
+  try {
+    main.output.disconnect();
+  } catch {}
+  try {
+    bus.mainInsert?.output.disconnect(context.destination);
+  } catch {}
+  if (insert) {
+    main.output.connect(insert.input);
+    insert.output.connect(context.destination);
+  } else {
+    main.output.connect(context.destination);
+  }
+  bus.mainInsert = insert;
+};
 
 /** Hold the app's own output back by `seconds` more (no tap is). */
 export const setMainOutputDelay = (seconds: number) => bus?.main.set(seconds);

@@ -1,5 +1,6 @@
 import { t } from '@/i18n';
 import { registerAutoDjControl } from '@/plugins/utils/renderer/auto-dj-control';
+import { setSpeakerEqs } from '@/plugins/utils/renderer/speaker-sound';
 import { steadyInterval } from '@/plugins/utils/renderer/steady-interval';
 import { createPlugin } from '@/utils';
 
@@ -9,7 +10,7 @@ import { AutoDjPanel, isAutoDjShortcut } from './auto-dj-panel';
 import { type AutoDjAction, LocalSource } from './auto-dj-source';
 import { startAutoDjWindow } from './auto-dj-window';
 import { backend } from './backend';
-import { SoundChain } from './chain';
+import { filterAt, SoundChain } from './chain';
 import { isToggleShortcut, SoundPanel } from './panel';
 import { PlayerDashboard } from './player-dashboard';
 import {
@@ -44,6 +45,17 @@ const VIEW_CHANNELS = [
   AUTO_DJ_CHANNELS.closed,
   AUTO_DJ_CHANNELS.action,
 ];
+
+/** Each speaker's own sound, for Extra speakers (none while it's off). */
+const speakerEqs = (settings: SoundSettings) =>
+  settings.on
+    ? Object.fromEntries(
+        Object.entries(settings.speakers).map(([id, sound]) => [
+          id,
+          { ...sound, filter: filterAt(sound.filter) },
+        ]),
+      )
+    : {};
 
 export default createPlugin<
   unknown,
@@ -84,6 +96,7 @@ export default createPlugin<
       this.chain = chain;
       chain.set(heardSound(settings));
       chain.start();
+      setSpeakerEqs(speakerEqs(settings));
       const autoDj = new AutoDjSound();
       this.autoDj = autoDj;
       autoDj.start();
@@ -93,6 +106,7 @@ export default createPlugin<
       autoDj.setUserLows(userLows(heardSound(settings)));
       this.panel = new SoundPanel(settings, (changed, fade) => {
         chain.set(heardSound(changed), fade);
+        setSpeakerEqs(speakerEqs(changed));
         autoDj.configure(changed);
         autoDj.set(changed.autoDj);
         autoDj.setUserLows(userLows(heardSound(changed)));
@@ -185,6 +199,7 @@ export default createPlugin<
       this.dashboard?.stop();
       this.dashboard = undefined;
       this.chain?.stop();
+      setSpeakerEqs({});
       this.autoDj?.stop();
       this.autoDj = undefined;
       this.panel = undefined;

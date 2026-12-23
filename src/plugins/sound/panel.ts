@@ -4,12 +4,19 @@
  * graphic EQ. One side is heard; click the other one's header to switch
  * (crossfading). Every value can also be typed.
  *
+ * With extra speakers playing, a tab per speaker (the app's own output
+ * too): its own sound (knobs, presets, EQ) on top of the one heard.
+ *
  * Left hand (side A): A / D picks a knob, W / S turns it. Right hand
  * (side B): ← / → picks a knob, ↑ / ↓ turns it. A tap is one step; holding
  * turns it smoothly. Backspace resets the last control changed;
  * Shift+Backspace turns both sides off / on, fading out / in.
  */
 import { t } from '@/i18n';
+import {
+  type ActiveSpeaker,
+  onActiveSpeakers,
+} from '@/plugins/utils/renderer/speaker-sound';
 
 import { filterAt, filterPosition } from './chain';
 import { parseNumber, ValueField } from './field';
@@ -18,6 +25,7 @@ import {
   BANDS,
   FILTER_DEAD_ZONE,
   flatSound,
+  isFlat,
   MAX_DB,
   MAX_FADE,
   PRESETS,
@@ -122,8 +130,15 @@ const isTyping = (event: KeyboardEvent) => {
 export class SoundPanel {
   private host?: HTMLElement;
   private readonly knobs: Record<Side, Knob[]> = { a: [], b: [] };
-  private readonly presetSelects: Partial<Record<Side, HTMLSelectElement>> =
-    {};
+  /** Each preset menu shown, and the bands it shows (sides, the speaker). */
+  private readonly presetSelects = new Map<
+    HTMLSelectElement,
+    () => number[]
+  >();
+  /** The speakers playing (none: no tabs), and the tab shown. */
+  private speakers: ActiveSpeaker[] = [];
+  private tab = 'all';
+  private unlistenSpeakers?: () => void;
   private readonly hands: Hand[] = [
     {
       side: 'a',
@@ -188,13 +203,21 @@ export class SoundPanel {
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('keyup', this.onKeyUp, true);
     window.addEventListener('blur', this.release);
-    this.render();
+    this.unlistenSpeakers = onActiveSpeakers((speakers) => {
+      this.speakers = speakers;
+      if (!speakers.some((speaker) => speaker.id === this.tab)) {
+        this.tab = 'all';
+      }
+      if (this.host) this.render();
+    });
   }
 
   close() {
     window.removeEventListener('keydown', this.onKeyDown, true);
     window.removeEventListener('keyup', this.onKeyUp, true);
     window.removeEventListener('blur', this.release);
+    this.unlistenSpeakers?.();
+    this.unlistenSpeakers = undefined;
     this.release();
     this.host?.remove();
     this.host = undefined;
@@ -212,6 +235,8 @@ export class SoundPanel {
       return;
     }
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // A speaker's tab: no hands (they work the sides).
+    if (this.tab !== 'all') return;
     if (event.code === 'Backspace') {
       event.preventDefault();
       event.stopPropagation();
@@ -366,24 +391,30 @@ export class SoundPanel {
       if (status) {
         status.textContent = t(key(side === live ? 'live' : 'use'));
       }
-      const select = this.presetSelects[side];
-      if (select) {
-        select.value = presetOf(this.settings[side].bands) ?? 'custom';
-      }
+    }
+    for (const [select, bands] of this.presetSelects) {
+      select.value = presetOf(bands()) ?? 'custom';
     }
   }
 
   private makeKnob(side: Side, name: KnobName) {
-    const sound = this.settings[side];
-    const changed = (value: number) => {
+    return this.knob(name, this.settings[side][name], (value) => {
       this.lastChanged = { side, control: name };
       this.changeSound(side, { [name]: value });
-    };
+    });
+  }
+
+  /** A knob (gain, low, mid, high or filter) at `value`. */
+  private knob(
+    name: KnobName,
+    value: number,
+    changed: (value: number) => void,
+  ) {
     if (name === 'filter') {
       return new Knob({
         label: t(key('filter')),
         max: 1,
-        value: sound.filter,
+        value,
         step: 0.05,
         detent: FILTER_DEAD_ZONE,
         format: (value) => {
@@ -398,7 +429,7 @@ export class SoundPanel {
     return new Knob({
       label: t(key(name)),
       max: MAX_DB,
-      value: sound[name],
+      value,
       step: 0.5,
       detent: 0.25,
       format: formatDb,
@@ -409,7 +440,6 @@ export class SoundPanel {
 
   /** One side: its header (click to hear it), knobs, preset and EQ. */
   private renderDeck(side: Side) {
-    const sound = this.settings[side];
     const deck = el('section', `deck ${side}`);
 
     const head = el('button', 'deck-head');
@@ -426,8 +456,30 @@ export class SoundPanel {
     mixer.append(...this.knobs[side].map((knob) => knob.element));
     deck.append(mixer);
 
-    // Presets and reset.
-    deck.append(el('h3', 'section-title', t(key('equalizer'))));
+    deck.append(
+      ...this.renderEq(
+        () => this.settings[side],
+        (patch, rerender) => this.changeSound(side, patch, rerender),
+        () => this.resetSide(side),
+        (band) => {
+          this.lastChanged = { side, control: band };
+        },
+      ),
+    );
+    return deck;
+  }
+
+  /**
+   * Presets, reset and the graphic EQ of a sound (`get`), changed with
+   * `set`; `onBand`: a band was moved by hand.
+   */
+  private renderEq(
+    get: () => Sound,
+    set: (patch: Partial<Sound>, rerender?: boolean) => void,
+    reset: () => void,
+    onBand?: (band: number) => void,
+  ) {
+    const title = el('h3', 'section-title', t(key('equalizer')));
     const presetRow = el('div', 'preset-row');
     const select = document.createElement('select');
     select.className = 'select';
@@ -440,25 +492,23 @@ export class SoundPanel {
     }
     select.addEventListener('change', () => {
       const bands = PRESETS[select.value as Preset];
-      if (bands) this.changeSound(side, { bands: [...bands] }, true);
+      if (bands) set({ bands: [...bands] }, true);
     });
-    this.presetSelects[side] = select;
-    const reset = el('button', 'button', t(key('reset')));
-    reset.type = 'button';
-    reset.addEventListener('click', () => this.resetSide(side));
-    presetRow.append(select, reset);
-    deck.append(presetRow);
+    this.presetSelects.set(select, () => get().bands);
+    const resetButton = el('button', 'button', t(key('reset')));
+    resetButton.type = 'button';
+    resetButton.addEventListener('click', reset);
+    presetRow.append(select, resetButton);
 
-    // Graphic EQ.
     const graphic = el('div', 'graphic');
     BANDS.forEach((hz, i) => {
       const column = el('div', 'band');
-      const value = sound.bands[i] ?? 0;
+      const value = get().bands[i] ?? 0;
       const setBand = (gain: number) => {
-        const bands = [...this.settings[side].bands];
+        const bands = [...get().bands];
         bands[i] = gain;
-        this.lastChanged = { side, control: i };
-        this.changeSound(side, { bands });
+        onBand?.(i);
+        set({ bands });
       };
       const input = range(-MAX_DB, MAX_DB, 0.5, value);
       const field = new ValueField({
@@ -489,7 +539,45 @@ export class SoundPanel {
       );
       graphic.append(column);
     });
-    deck.append(graphic);
+    return [title, presetRow, graphic];
+  }
+
+  /** A speaker's own sound. */
+  private speakerSound(id: string) {
+    return this.settings.speakers[id] ?? flatSound();
+  }
+
+  private changeSpeaker(id: string, patch: Partial<Sound>, rerender = false) {
+    const speakers = {
+      ...this.settings.speakers,
+      [id]: { ...this.speakerSound(id), ...patch },
+    };
+    this.change({ speakers }, rerender);
+  }
+
+  /** A speaker's tab: its own knobs, presets and EQ. */
+  private renderSpeaker(speaker: ActiveSpeaker) {
+    const { id } = speaker;
+    const deck = el('section', 'deck speaker-deck');
+    deck.append(
+      el('div', 'speaker-name', speaker.label),
+      el('p', 'speaker-hint', t(key('speaker-hint'))),
+    );
+    const mixer = el('div', 'mixer');
+    const knobs = KNOBS.map((name) =>
+      this.knob(name, this.speakerSound(id)[name], (value) =>
+        this.changeSpeaker(id, { [name]: value }),
+      ),
+    );
+    mixer.append(...knobs.map((knob) => knob.element));
+    deck.append(
+      mixer,
+      ...this.renderEq(
+        () => this.speakerSound(id),
+        (patch, rerender) => this.changeSpeaker(id, patch, rerender),
+        () => this.changeSpeaker(id, flatSound(), true),
+      ),
+    );
     return deck;
   }
 
@@ -497,6 +585,7 @@ export class SoundPanel {
     const shadow = this.host?.shadowRoot;
     if (!shadow) return;
     shadow.querySelector('.backdrop')?.remove();
+    this.presetSelects.clear();
 
     const backdrop = el('div', 'backdrop');
     backdrop.addEventListener('click', (event) => {
@@ -527,6 +616,60 @@ export class SoundPanel {
 
     const body = el('div', 'body');
 
+    // A tab per speaker playing (with extra speakers): everyone, or one.
+    if (this.speakers.length) {
+      const tabs = el('div', 'tabs');
+      tabs.setAttribute('role', 'tablist');
+      const tab = (id: string, label: string) => {
+        const button = el('button', 'tab', label);
+        button.type = 'button';
+        button.setAttribute('role', 'tab');
+        button.setAttribute('aria-selected', String(this.tab === id));
+        button.classList.toggle('active', this.tab === id);
+        const tuned = id !== 'all' && !isFlat(this.speakerSound(id));
+        button.classList.toggle('tuned', tuned);
+        button.addEventListener('click', () => {
+          if (this.tab === id) return;
+          this.release();
+          this.tab = id;
+          this.render();
+        });
+        return button;
+      };
+      tabs.append(
+        tab('all', t(key('all-speakers'))),
+        ...this.speakers.map((speaker) => tab(speaker.id, speaker.label)),
+      );
+      body.append(tabs);
+    }
+    const speaker = this.speakers.find((one) => one.id === this.tab);
+    if (speaker) {
+      body.append(this.renderSpeaker(speaker));
+      this.knobs.a = [];
+      this.knobs.b = [];
+    } else {
+      this.renderSides(body);
+    }
+
+    // The keys, and the shortcut.
+    const footer = el('div', 'footer');
+    if (!speaker) {
+      footer.append(
+        el('span', 'keys left', t(key('keys-left'))),
+        el('span', 'keys right', t(key('keys-right'))),
+      );
+    }
+    footer.append(el('span', 'hint', t(key('hint'), { shortcut: SHORTCUT })));
+
+    dialog.append(header, body, footer);
+    backdrop.append(dialog);
+    shadow.append(backdrop);
+    this.showState();
+    close.focus();
+  }
+
+  /** Everyone's sound: both sides on / off and the fades, then A and B. */
+  private renderSides(body: HTMLElement) {
     // Both sides on / off (Shift+Backspace), and the fades.
     const fades = el('div', 'fade-row');
     fades.append(el('span', 'engaged'));
@@ -567,20 +710,6 @@ export class SoundPanel {
     decks.append(...SIDES.map((side) => this.renderDeck(side)));
     body.append(decks);
     this.showHands();
-
-    // The keys, and the shortcut.
-    const footer = el('div', 'footer');
-    footer.append(
-      el('span', 'keys left', t(key('keys-left'))),
-      el('span', 'keys right', t(key('keys-right'))),
-      el('span', 'hint', t(key('hint'), { shortcut: SHORTCUT })),
-    );
-
-    dialog.append(header, body, footer);
-    backdrop.append(dialog);
-    shadow.append(backdrop);
-    this.showState();
-    close.focus();
   }
 }
 
@@ -667,6 +796,27 @@ const styles = `
   .fade { flex: 1; min-width: 0; accent-color: var(--text); }
   .label { font-size: 14px; white-space: nowrap; }
 
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .tab {
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    max-width: 260px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { border-color: var(--accent); color: var(--text); background: var(--surface); }
+  .tab.tuned::after { content: ' •'; color: var(--accent); }
+  .speaker-deck { max-width: 560px; margin: 0 auto; }
+  .speaker-name { font-size: 15px; font-weight: 500; color: var(--text); }
+  .speaker-hint { margin: 4px 0 12px; font-size: 12px; color: var(--muted); }
   .decks { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   .deck {
     min-width: 0;

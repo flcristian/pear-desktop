@@ -266,7 +266,6 @@ export default createPlugin<
         setAutoDjOptions: (options) => this.autoDj?.setOptions(options),
         autoDjMatches: () => this.autoDj?.matches() ?? [],
         autoDjPlayNext: (videoId) => this.autoDj?.playNext(videoId),
-        autoDjBackWith: (videoId) => this.autoDj?.backAndForthWith(videoId),
         clearQueue: () => this.autoDj?.clearQueue(),
         loadPlaylist: (playlistId) => this.autoDj?.loadPlaylist(playlistId),
         tempoOf,

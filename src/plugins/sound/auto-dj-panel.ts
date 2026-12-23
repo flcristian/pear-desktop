@@ -495,15 +495,6 @@ export class AutoDjPanel {
     f.mixSelect = mixSelect;
     mix.title = t(key('transition-pick-hint'));
     mix.append(el('span', '', t(key('transition-pick'))), mixSelect);
-    const backToggle = el('label', 'eq-toggle back-toggle');
-    const backInput = document.createElement('input');
-    backInput.type = 'checkbox';
-    backInput.addEventListener('change', () =>
-      this.change({ autoDjBackAndForth: backInput.checked }),
-    );
-    f.backInput = backInput;
-    backToggle.title = t(key('back-and-forth-hint'));
-    backToggle.append(backInput, el('span', '', t(key('back-and-forth'))));
     const from = el('label', 'play-from');
     const fromSelect = document.createElement('select');
     fromSelect.addEventListener('change', () => {
@@ -515,7 +506,7 @@ export class AutoDjPanel {
     f.fromSelect = fromSelect;
     from.title = t(key('play-from-hint'));
     from.append(el('span', '', t(key('play-from'))), fromSelect);
-    const queueToggle = el('label', 'eq-toggle');
+    const queueToggle = el('label', 'eq-toggle queue-toggle');
     const queueInput = document.createElement('input');
     queueInput.type = 'checkbox';
     queueInput.addEventListener('change', () =>
@@ -532,7 +523,6 @@ export class AutoDjPanel {
       f.nextStart,
       mix,
       from,
-      backToggle,
       queueToggle,
     );
 
@@ -703,7 +693,6 @@ export class AutoDjPanel {
     }
     f.amountValue.textContent = `${Math.round(settings.autoDjAmount * 100)}%`;
     (f.eqInput as HTMLInputElement).checked = settings.autoDjEq;
-    (f.backInput as HTMLInputElement).checked = settings.autoDjBackAndForth;
     (f.queueInput as HTMLInputElement).checked = settings.autoDjQueueOnly;
     this.showPlayFrom(settings.autoDjPlaylist);
     (f.clearQueue as HTMLButtonElement).disabled = !status.playing;
@@ -743,7 +732,7 @@ export class AutoDjPanel {
     const playing = status.playing;
     const next = status.next;
     f.miniSongs.textContent = playing
-      ? `${playing.title ?? playing.videoId}${next ? `  ${next.back ? '↩' : '→'}  ${next.title ?? next.videoId}` : ''}`
+      ? `${playing.title ?? playing.videoId}${next ? `  →  ${next.title ?? next.videoId}` : ''}`
       : t(key('nothing'));
     f.miniTime.textContent =
       playing?.mixAt !== undefined
@@ -817,7 +806,7 @@ export class AutoDjPanel {
 
     const next = status.next;
     f.nextTitle.textContent = next
-      ? `${next.back ? '↩ ' : ''}${next.title ?? next.videoId}`
+      ? (next.title ?? next.videoId)
       : t(key('no-next'));
     f.nextMeta.textContent = next ? songMeta(next) : '';
     f.transition.textContent = next?.transition
@@ -994,15 +983,7 @@ export class AutoDjPanel {
     next.addEventListener('click', () =>
       this.source.act({ type: 'play-next', videoId: match.videoId }),
     );
-    const back = el('button', 'action back', '↩');
-    back.type = 'button';
-    back.title = t(key('back-with-hint'));
-    back.setAttribute('aria-label', t(key('back-with-hint')));
-    back.disabled = !on || !match.canBack;
-    back.addEventListener('click', () =>
-      this.source.act({ type: 'back-with', videoId: match.videoId }),
-    );
-    buttons.append(next, back);
+    buttons.append(next);
     row.append(text, buttons);
     return row;
   }
@@ -1195,7 +1176,6 @@ const styles = `
   .cover { flex: none; width: 40px; height: 40px; border-radius: 4px; object-fit: cover; background: var(--surface); }
   .match-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .match-buttons { flex: none; display: flex; gap: 4px; }
-  .action.back { padding: 4px 8px; }
   .fits { color: var(--live); }
   .clash { color: var(--move); }
   .off-note { display: none; font-size: 13px; color: var(--muted); padding: 0 2px; }
@@ -1274,7 +1254,7 @@ const styles = `
   .move-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
   .move-toggle, .eq-toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; min-width: 0; }
   .move-toggle span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .back-toggle { margin-top: 8px; }
+  .queue-toggle { margin-top: 8px; }
   .play-from { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
   .play-from select {
     flex: 1;

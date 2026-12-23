@@ -34,7 +34,6 @@ export type AutoDjAction =
   | { type: 'cue'; move: Move }
   | { type: 'mix-now' }
   | { type: 'play-next'; videoId: string }
-  | { type: 'back-with'; videoId: string }
   | { type: 'clear-queue' }
   | { type: 'load-playlist'; playlistId: string }
   | { type: 'choose-transition'; videoId: string; style?: TransitionStyle };
@@ -161,9 +160,6 @@ export class LocalSource implements AutoDjSource {
       }
       case 'play-next':
         features?.autoDjPlayNext(action.videoId);
-        break;
-      case 'back-with':
-        features?.autoDjBackWith(action.videoId);
         break;
       case 'clear-queue':
         features?.clearQueue();

@@ -1,7 +1,17 @@
+import { t } from '@/i18n';
 import {
   onMasterBus,
   setMainOutputDelay,
+  setMainOutputInsert,
 } from '@/plugins/utils/renderer/master-bus';
+import {
+  EqStage,
+  isFlatEq,
+  MAIN_SPEAKER,
+  onSpeakerEqs,
+  setActiveSpeakers,
+  type SpeakerEq,
+} from '@/plugins/utils/renderer/speaker-sound';
 import { createRenderer } from '@/utils';
 
 import {
@@ -58,6 +68,11 @@ let measureTimer: ReturnType<typeof setInterval> | undefined;
 let save: (() => void) | undefined;
 let player: MusicPlayer | undefined;
 let calibration: Calibration | undefined;
+/** Each speaker's own sound (the sound panel's), by id. */
+let speakerEqs: Record<string, SpeakerEq> = {};
+/** The app's own output's own sound, while it changes something. */
+let mainEq: EqStage | undefined;
+let unlistenEqs: (() => void) | undefined;
 
 /** Where the app's own sound goes: its context's device, or the system's. */
 const findMain = () => {
@@ -288,6 +303,49 @@ const sync = () => {
   }
   // Set by hand: right away.
   align(config.autoSync ? SYNC_SLACK : 0);
+  showSpeakers();
+};
+
+/**
+ * Tell the sound panel which speakers play (a tab each), and give each its
+ * own sound. With no extra speaker, none: the app's own output then just
+ * has everyone's sound.
+ */
+const showSpeakers = () => {
+  const extra = others().filter((device) => outputs.has(device.deviceId));
+  setActiveSpeakers(
+    extra.length
+      ? [
+          {
+            id: MAIN_SPEAKER,
+            label:
+              devices.find((device) => device.deviceId === mainId)?.label ||
+              t('plugins.extra-speakers.panel.main-unknown'),
+          },
+          ...extra.map((device) => ({ id: device.deviceId, label: device.label })),
+        ]
+      : [],
+  );
+  applyEqs(extra.length > 0);
+};
+
+/** Each playing speaker's own sound (`any`: extra speakers play). */
+const applyEqs = (any: boolean) => {
+  for (const [id, output] of outputs) output.setEq(speakerEqs[id]);
+  const eq = any ? speakerEqs[MAIN_SPEAKER] : undefined;
+  if (!context || !eq || isFlatEq(eq)) {
+    if (mainEq) {
+      setMainOutputInsert(undefined);
+      mainEq.disconnect();
+      mainEq = undefined;
+    }
+    return;
+  }
+  if (!mainEq) {
+    mainEq = new EqStage(context);
+    setMainOutputInsert(mainEq);
+  }
+  mainEq.set(eq);
 };
 
 const refresh = async () => {
@@ -322,6 +380,14 @@ const teardown = () => {
   panel = undefined;
   mainHeld = 0;
   setMainOutputDelay(0);
+  unlistenEqs?.();
+  unlistenEqs = undefined;
+  setActiveSpeakers([]);
+  if (mainEq) {
+    setMainOutputInsert(undefined);
+    mainEq.disconnect();
+    mainEq = undefined;
+  }
 };
 
 export const renderer = createRenderer<unknown, ExtraSpeakersConfig>({
@@ -385,7 +451,13 @@ export const renderer = createRenderer<unknown, ExtraSpeakersConfig>({
     }, MEASURE_EVERY);
     unlisten = onMasterBus((busContext) => {
       context = busContext as AudioContext;
+      // (A new bus: the old one's nodes are gone with it.)
+      mainEq = undefined;
       refresh().catch(console.warn);
+    });
+    unlistenEqs = onSpeakerEqs((eqs) => {
+      speakerEqs = eqs;
+      applyEqs(outputs.size > 0);
     });
     await refresh();
   },

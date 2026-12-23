@@ -1,4 +1,9 @@
 import { SwapDelay, tapHeldOutput } from '@/plugins/utils/renderer/master-bus';
+import {
+  EqStage,
+  isFlatEq,
+  type SpeakerEq,
+} from '@/plugins/utils/renderer/speaker-sound';
 import { steadyInterval } from '@/plugins/utils/renderer/steady-interval';
 
 /** A speaker's volume (percent) as a gain: halfway sounds about half. */
@@ -110,10 +115,12 @@ export const measureWay = async (
 
 /**
  * The app's sound on one more speaker: what every speaker gets, held back
- * by this speaker's own delay, at its own volume.
+ * by this speaker's own delay, with its own sound (EQ), at its own volume.
  */
 export class Output {
   private readonly delay: SwapDelay;
+  /** Its own sound (none while it changes nothing). */
+  private eq?: EqStage;
   private readonly level: GainNode;
   private readonly limiter: DynamicsCompressorNode;
   private readonly sink: MediaStreamAudioDestinationNode;
@@ -169,6 +176,27 @@ export class Output {
       .createMediaStreamSource(this.sink.stream)
       .connect(this.speaker.destination);
     this.speaker.resume().catch(onError);
+  }
+
+  /** Sound like this (none, or changing nothing: left out). */
+  setEq(eq: SpeakerEq | undefined) {
+    if (this.stopped) return;
+    const from = this.delay.output;
+    if (!eq || isFlatEq(eq)) {
+      if (!this.eq) return;
+      from.disconnect(this.eq.input);
+      from.connect(this.level);
+      this.eq.disconnect();
+      this.eq = undefined;
+      return;
+    }
+    if (!this.eq) {
+      this.eq = new EqStage(this.context);
+      this.eq.output.connect(this.level);
+      from.connect(this.eq.input);
+      from.disconnect(this.level);
+    }
+    this.eq.set(eq);
   }
 
   /** Hold it back by this long, in seconds. */
@@ -228,6 +256,7 @@ export class Output {
     this.untap();
     this.speaker.close().catch(() => {});
     this.delay.stop();
+    this.eq?.disconnect();
     this.level.disconnect();
     this.limiter.disconnect();
     for (const track of this.sink.stream.getTracks()) track.stop();

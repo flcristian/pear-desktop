@@ -73,6 +73,11 @@ export interface SoundSettings {
   live: Side;
   a: Sound;
   b: Sound;
+  /**
+   * Each speaker's own sound, on top of the one heard (by speaker id; the
+   * app's own output: 'main').
+   */
+  speakers: Record<string, Sound>;
   /** Fades, in seconds: engaging, disengaging, switching sides. */
   fadeIn: number;
   fadeOut: number;
@@ -86,8 +91,6 @@ export interface SoundSettings {
   autoDjAmount: number;
   /** Whether it balances the low / high end per song. */
   autoDjEq: boolean;
-  /** Now and then go back to the song before, beat-matched (A → B → A). */
-  autoDjBackAndForth: boolean;
   /** Only the queued songs (not autoplay's suggestions). */
   autoDjQueueOnly: boolean;
   /** Play from this playlist (none: the queue). */
@@ -112,6 +115,7 @@ export const DEFAULT_SOUND: SoundSettings = {
   live: 'a',
   a: flatSound(),
   b: flatSound(),
+  speakers: {},
   fadeIn: 4,
   fadeOut: 3,
   fadeSwitch: 2.5,
@@ -120,7 +124,6 @@ export const DEFAULT_SOUND: SoundSettings = {
   autoDjKnown: [...AUTO_DJ_MOVES],
   autoDjAmount: 1,
   autoDjEq: true,
-  autoDjBackAndForth: false,
   autoDjQueueOnly: true,
 };
 
@@ -183,6 +186,13 @@ export const loadSettings = (saved: unknown): SoundSettings => {
     live: settings.live === 'b' ? 'b' : 'a',
     a: loadSound(current ? settings.a : settings),
     b: loadSound(current ? settings.b : undefined),
+    speakers: Object.fromEntries(
+      Object.entries(
+        typeof settings.speakers === 'object' && settings.speakers
+          ? (settings.speakers as Record<string, unknown>)
+          : {},
+      ).map(([id, sound]) => [id, loadSound(sound)]),
+    ),
     fadeIn: fade(settings.fadeIn ?? DEFAULT_SOUND.fadeIn),
     fadeOut: fade(settings.fadeOut ?? DEFAULT_SOUND.fadeOut),
     fadeSwitch: fade(settings.fadeSwitch ?? DEFAULT_SOUND.fadeSwitch),
@@ -197,8 +207,6 @@ export const loadSettings = (saved: unknown): SoundSettings => {
     autoDjKnown: [...AUTO_DJ_MOVES],
     autoDjAmount: Math.min(1, Math.max(0, number(settings.autoDjAmount, DEFAULT_SOUND.autoDjAmount))),
     autoDjEq: settings.autoDjEq !== false,
-    autoDjBackAndForth:
-      (settings.autoDjBackAndForth ?? DEFAULT_SOUND.autoDjBackAndForth) !== false,
     autoDjQueueOnly:
       (settings.autoDjQueueOnly ?? DEFAULT_SOUND.autoDjQueueOnly) === true,
     autoDjPlaylist: playlistOf(settings.autoDjPlaylist),

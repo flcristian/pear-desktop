@@ -1,63 +1,62 @@
 /**
- * Waveforms for songs that aren't playing: a hidden, muted YouTube Music
- * window plays the song for a moment, and we take the audio stream URL its
- * player requested (the renderer then downloads and analyses the file).
+ * Songs' audio: a hidden, muted YouTube Music window loads each song, and
+ * we keep the audio its player loaded (the renderer then puts it together
+ * and analyses it). One song at a time, the one playing first, then the
+ * next one; its pieces are sent as they come (the playing song's waveform
+ * is drawn as it loads).
  */
 import { BrowserWindow } from 'electron';
 
 import { createBackend } from '@/utils';
 
-import { SOURCE_CHANNEL } from './channel';
+import {
+  CANCEL_CAPTURE,
+  CAPTURE_HOOK,
+  captureAudio,
+  type CapturedAudio,
+  type CapturedPiece,
+  capturedSince,
+  type CaptureProgress,
+  Rank,
+  type RankValue,
+} from './capture';
+import { PRIORITY_CHANNEL, PROGRESS_CHANNEL, SOURCE_CHANNEL } from './channel';
+
+import type { BackendContext } from '@/types/contexts';
 
 /** Close the hidden window after this long without requests, in ms. */
 const IDLE_CLOSE = 3 * 60_000;
 
-/**
- * Runs in the hidden window: play `videoId` and return the URL of its
- * audio stream (matched by duration), then pause.
- */
-const findAudioUrl = (videoId: string) => `(async (id) => {
-  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const api = () => document.querySelector('#movie_player');
-  for (let i = 0; i < 300 && !api()?.getVideoData; i++) await wait(100);
-  const player = api();
-  if (!player?.getVideoData) return null;
-  performance.clearResourceTimings();
-  if (player.getVideoData().video_id !== id) {
-    document.querySelector('ytmusic-app').dispatchEvent(new CustomEvent('yt-navigate', {
-      bubbles: true, composed: true,
-      detail: { endpoint: { watchEndpoint: { videoId: id } } },
-    }));
-  }
-  const deadline = performance.now() + 30000;
-  while (performance.now() < deadline) {
-    await wait(200);
-    if (player.getVideoData().video_id !== id) continue;
-    const length = Number(player.getPlayerResponse()?.videoDetails?.lengthSeconds);
-    if (!(length > 0)) continue;
-    const hit = performance.getEntriesByType('resource').reverse().find((e) => {
-      if (!e.name.includes('videoplayback') || !e.name.includes('mime=audio')) return false;
-      const dur = Number(new URL(e.name).searchParams.get('dur'));
-      return Math.abs(dur - length) <= 1;
-    });
-    if (hit) { player.pauseVideo(); return hit.name; }
-    if (document.querySelector('video')?.paused) player.playVideo();
-  }
-  player.pauseVideo?.();
-  return null;
-})(${JSON.stringify(videoId)})`;
-
 let hidden: BrowserWindow | undefined;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
-/** Requests run one after another in the single hidden window. */
-let queue: Promise<unknown> = Promise.resolve();
 
 const closeHidden = () => {
   hidden?.destroy();
   hidden = undefined;
 };
 
-const getHidden = async (main: BrowserWindow, videoId: string) => {
+/** How long a song may take to load whole, in ms. */
+const CAPTURE_TIMEOUT = 90_000;
+/** How often the pieces of the song loading are sent, in ms. */
+const PROGRESS_EVERY = 1000;
+
+type Send = BackendContext<never>['ipc']['send'];
+type Result = CapturedAudio | null;
+
+interface Job {
+  videoId: string;
+  rank: RankValue;
+  done: ((audio: Result) => void)[];
+}
+
+/** Songs waiting to be loaded, soonest wanted first. */
+const waiting: Job[] = [];
+/** The song being loaded. */
+let current: Job | undefined;
+
+const sortWaiting = () => waiting.sort((a, b) => a.rank - b.rank);
+
+const getHidden = async (main: BrowserWindow) => {
   if (hidden && !hidden.isDestroyed()) return hidden;
   hidden = new BrowserWindow({
     show: false,
@@ -68,38 +67,124 @@ const getHidden = async (main: BrowserWindow, videoId: string) => {
     },
   });
   hidden.webContents.setAudioMuted(true);
-  await hidden.loadURL(`https://music.youtube.com/watch?v=${videoId}`);
-  return hidden;
+  // Before the page's player starts (and again on every reload).
+  const window = hidden;
+  window.webContents.on('dom-ready', () => {
+    window.webContents.executeJavaScript(CAPTURE_HOOK).catch(() => {});
+  });
+  // (No song yet: each one is loaded afterwards, with the hook in place.)
+  await window.loadURL('https://music.youtube.com/');
+  await window.webContents.executeJavaScript(CAPTURE_HOOK);
+  return window;
 };
 
-const resolveSource = (main: BrowserWindow, videoId: string) => {
-  const job = queue.then(async () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    try {
-      const window = await getHidden(main, videoId);
-      return (await window.webContents.executeJavaScript(
-        findAudioUrl(videoId),
-      )) as string | null;
-    } catch (err) {
-      console.warn('[waveform-seekbar]', err);
-      closeHidden();
-      return null;
-    } finally {
-      idleTimer = setTimeout(closeHidden, IDLE_CLOSE);
-    }
-  });
-  queue = job.catch(() => {});
-  return job;
+/** Load one song, sending its pieces as they come. */
+const capture = async (main: BrowserWindow, send: Send, videoId: string) => {
+  if (idleTimer) clearTimeout(idleTimer);
+  let progress: ReturnType<typeof setInterval> | undefined;
+  try {
+    const window = await getHidden(main);
+    let sent = 0;
+    progress = setInterval(() => {
+      window.webContents
+        .executeJavaScript(capturedSince(videoId, sent))
+        .then((pieces: CapturedPiece[]) => {
+          if (!pieces.length) return;
+          sent += pieces.length;
+          send(PROGRESS_CHANNEL, { videoId, pieces } satisfies CaptureProgress);
+        })
+        .catch(() => {});
+    }, PROGRESS_EVERY);
+    return (await window.webContents.executeJavaScript(
+      captureAudio(videoId, CAPTURE_TIMEOUT),
+    )) as Result | 'cancelled';
+  } catch (err) {
+    console.warn('[waveform-seekbar]', err);
+    closeHidden();
+    return null;
+  } finally {
+    clearInterval(progress);
+    idleTimer = setTimeout(closeHidden, IDLE_CLOSE);
+  }
 };
+
+let working = false;
+const work = async (main: BrowserWindow, send: Send) => {
+  if (working) return;
+  working = true;
+  try {
+    for (let job = waiting.shift(); job; job = waiting.shift()) {
+      current = job;
+      const audio = await capture(main, send, job.videoId);
+      current = undefined;
+      if (audio === 'cancelled') {
+        // Something wanted sooner came: this one waits its turn again.
+        waiting.push(job);
+        sortWaiting();
+        continue;
+      }
+      for (const done of job.done) done(audio);
+    }
+  } finally {
+    working = false;
+  }
+};
+
+/** Stop loading the current song (it waits its turn again). */
+const preempt = () => {
+  if (!hidden || hidden.isDestroyed()) return;
+  hidden.webContents.executeJavaScript(CANCEL_CAPTURE).catch(() => {});
+};
+
+/**
+ * Want `videoId` at least this soon. A new playing song sends the one
+ * playing before (skipped while loading) to the back, a new next song the
+ * one next before; whatever loads now gives way to anything wanted sooner.
+ */
+const rerank = (videoId: string, rank: RankValue) => {
+  const jobs = current ? [current, ...waiting] : waiting;
+  for (const job of jobs) {
+    if (job.videoId === videoId) {
+      job.rank = Math.min(job.rank, rank) as RankValue;
+    } else if (rank <= Rank.Next && job.rank === rank) {
+      job.rank = rank === Rank.Playing ? Rank.Skipped : Rank.Later;
+    }
+  }
+  sortWaiting();
+  if (current && current.videoId !== videoId && current.rank > rank) preempt();
+};
+
+const resolveSource = (
+  main: BrowserWindow,
+  send: Send,
+  videoId: string,
+  rank: RankValue,
+) =>
+  new Promise<Result>((resolve) => {
+    const job =
+      current?.videoId === videoId
+        ? current
+        : waiting.find((queued) => queued.videoId === videoId);
+    if (job) job.done.push(resolve);
+    else waiting.push({ videoId, rank: Rank.Skipped, done: [resolve] });
+    rerank(videoId, rank);
+    work(main, send).catch(() => {});
+  });
 
 export const backend = createBackend({
   start({ ipc, window }) {
-    ipc.handle(SOURCE_CHANNEL, (videoId: string) =>
-      resolveSource(window, videoId),
+    ipc.handle(SOURCE_CHANNEL, (videoId: string, rank: RankValue = Rank.Later) =>
+      resolveSource(window, ipc.send, videoId, rank),
+    );
+    ipc.on(PRIORITY_CHANNEL, (videoId: string, rank: RankValue) =>
+      rerank(videoId, rank),
     );
   },
   stop({ ipc }) {
     ipc.removeHandler(SOURCE_CHANNEL);
+    for (const job of waiting.splice(0)) {
+      for (const done of job.done) done(null);
+    }
     if (idleTimer) clearTimeout(idleTimer);
     closeHidden();
   },

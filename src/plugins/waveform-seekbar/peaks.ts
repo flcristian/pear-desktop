@@ -1,3 +1,10 @@
+import { assembleAudio } from './assemble';
+import {
+  type CapturedAudio,
+  type CapturedPiece,
+  Rank,
+  type RankValue,
+} from './capture';
 import { measureLoudness, rememberLoudness } from './loudness';
 import { analyzeTempo, rememberTempo, tempoCache } from './tempo';
 import { measureVocals, rememberVocals } from './vocals';
@@ -99,30 +106,28 @@ const download = async (source: AudioSource) => {
 const MIN_LEVEL = 0.12;
 
 /**
- * Loudness (0–1) along the whole song, `PEAK_COUNT` values.
+ * Loudness (0–1) along the whole song, `PEAK_COUNT` values; with `length`
+ * (s) longer than the audio (a song still loading), the bars past it are
+ * 0.
  *
  * Uses RMS (average energy) instead of sample peaks: mastered music peaks
  * near full scale almost everywhere, so peaks look flat. The values are
  * then mapped on a dB scale relative to the song's own loudness range, so
  * quiet and loud sections of the same song are clearly different.
  */
-export const computePeaks = async (source: AudioSource, videoId?: string) => {
-  const data = await download(source);
-  const context = new OfflineAudioContext(1, 1, DECODE_RATE);
-  const audio = await context.decodeAudioData(data);
-  // Its beats and loudness too, for crossfades (same decode).
-  if (videoId) {
-    rememberTempo(videoId, (await analyzeTempo(audio)) ?? null);
-    rememberLoudness(videoId, measureLoudness(audio));
-    rememberVocals(videoId, await measureVocals(audio));
-  }
-
+const levelsOf = (audio: AudioBuffer, length = audio.duration) => {
   const channels = Array.from({ length: audio.numberOfChannels }, (_, i) =>
     audio.getChannelData(i),
   );
   const levels = new Float32Array(PEAK_COUNT);
-  const perPeak = audio.length / PEAK_COUNT;
-  for (let i = 0; i < PEAK_COUNT; i++) {
+  const perPeak = (length * audio.sampleRate) / PEAK_COUNT;
+  // The bars the audio covers.
+  const covered = Math.min(
+    PEAK_COUNT,
+    Math.floor((audio.length / perPeak) + 1e-6),
+  );
+  if (covered < 1) return levels;
+  for (let i = 0; i < covered; i++) {
     const from = Math.floor(i * perPeak);
     const to = Math.min(audio.length, Math.floor((i + 1) * perPeak));
     let sum = 0;
@@ -137,11 +142,11 @@ export const computePeaks = async (source: AudioSource, videoId?: string) => {
   // Stretch this song's own loudness range (ignoring the quietest 10% and
   // the loudest 1%) over the full height, so differences stay visible
   // even in songs that are loud all the way through.
-  const sorted = Float32Array.from(levels).sort();
-  const low = sorted[Math.floor(PEAK_COUNT * 0.1)];
-  const high = sorted[Math.floor(PEAK_COUNT * 0.99)];
+  const sorted = levels.slice(0, covered).sort();
+  const low = sorted[Math.floor(covered * 0.1)];
+  const high = sorted[Math.floor(covered * 0.99)];
   const span = Math.max(1, high - low);
-  for (let i = 0; i < PEAK_COUNT; i++) {
+  for (let i = 0; i < covered; i++) {
     const relative = Math.min(1, Math.max(0, (levels[i] - low) / span));
     const scaled = (1 - MIN_LEVEL) * relative;
     levels[i] = MIN_LEVEL + scaled;
@@ -149,32 +154,73 @@ export const computePeaks = async (source: AudioSource, videoId?: string) => {
   return levels;
 };
 
-/** Finds the stream URL of any song (via the main process). */
-let resolveUrl: ((videoId: string) => Promise<string | null>) | undefined;
+const decode = (data: ArrayBuffer) =>
+  new OfflineAudioContext(1, 1, DECODE_RATE).decodeAudioData(data);
+
+/** A song's waveform (and tempo, loudness, vocals) from its stream URL. */
+export const computePeaks = async (source: AudioSource, videoId?: string) =>
+  analyse(await download(source), videoId);
+
+/** The waveform (and tempo, loudness, vocals) of a whole audio file. */
+const analyse = async (data: ArrayBuffer, videoId?: string) => {
+  const audio = await decode(data);
+  // Its beats and loudness too, for crossfades (same decode).
+  if (videoId) {
+    rememberTempo(videoId, (await analyzeTempo(audio)) ?? null);
+    rememberLoudness(videoId, measureLoudness(audio));
+    rememberVocals(videoId, await measureVocals(audio));
+  }
+  return levelsOf(audio);
+};
+
+/**
+ * The waveform so far of a song still loading (`length`: the whole
+ * song's, in seconds), or none yet.
+ */
+export const partialPeaks = async (
+  pieces: CapturedPiece[],
+  length: number,
+) => {
+  const file = assembleAudio(pieces);
+  if (!file) return undefined;
+  return levelsOf(await decode(file.buffer), length);
+};
+
+/** Gets the audio of any song (via the main process), this soon. */
+type Resolver = (videoId: string, rank: RankValue) => Promise<CapturedAudio | null>;
+let resolveAudio: Resolver | undefined;
+/** Wants a song asked for already this soon. */
+let hurry: ((videoId: string, rank: RankValue) => void) | undefined;
 const pending = new Map<string, Promise<Float32Array | undefined>>();
 
-export const setUrlResolver = (
-  resolver: ((videoId: string) => Promise<string | null>) | undefined,
+export const setAudioResolver = (
+  resolver: Resolver | undefined,
+  prioritise?: (videoId: string, rank: RankValue) => void,
 ) => {
-  resolveUrl = resolver;
+  resolveAudio = resolver;
+  hurry = prioritise;
 };
 
 /**
  * The waveform of any song: from the cache, or by having a hidden muted
- * player load it. `undefined` when it can't be found.
+ * player load it (`rank`: how soon, see `Rank`). `undefined` when it
+ * can't be found.
  */
-export const loadPeaks = (videoId: string) => {
+export const loadPeaks = (videoId: string, rank: RankValue = Rank.Later) => {
   const cached = peaksCache.get(videoId);
   if (cached) return Promise.resolve(cached);
   const running = pending.get(videoId);
-  if (running) return running;
-  if (!resolveUrl) return Promise.resolve(undefined);
+  if (running) {
+    if (rank < Rank.Later) hurry?.(videoId, rank);
+    return running;
+  }
+  if (!resolveAudio) return Promise.resolve(undefined);
 
-  const job = resolveUrl(videoId)
-    .then(async (url) => {
-      const source = url ? AudioSources.fromUrl(url) : undefined;
-      if (!source) return undefined;
-      const peaks = await computePeaks(source, videoId);
+  const job = resolveAudio(videoId, rank)
+    .then(async (captured) => {
+      const file = captured ? assembleAudio(captured.pieces) : undefined;
+      if (!file) return undefined;
+      const peaks = await analyse(file.buffer, videoId);
       rememberPeaks(videoId, peaks);
       return peaks;
     })
