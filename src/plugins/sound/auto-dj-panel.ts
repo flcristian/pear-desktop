@@ -515,6 +515,15 @@ export class AutoDjPanel {
     f.queueInput = queueInput;
     queueToggle.title = t(key('queue-only-hint'));
     queueToggle.append(queueInput, el('span', '', t(key('queue-only'))));
+    const pickToggle = el('label', 'eq-toggle');
+    const pickInput = document.createElement('input');
+    pickInput.type = 'checkbox';
+    pickInput.addEventListener('change', () =>
+      this.change({ autoDjPicksNext: pickInput.checked }),
+    );
+    f.pickInput = pickInput;
+    pickToggle.title = t(key('picks-next-hint'));
+    pickToggle.append(pickInput, el('span', '', t(key('picks-next'))));
     next.append(
       nextHead,
       f.nextTitle,
@@ -524,6 +533,7 @@ export class AutoDjPanel {
       mix,
       from,
       queueToggle,
+      pickToggle,
     );
 
     // The sound: the move, spectrum and Auto DJ's curve, the sends.
@@ -694,6 +704,7 @@ export class AutoDjPanel {
     f.amountValue.textContent = `${Math.round(settings.autoDjAmount * 100)}%`;
     (f.eqInput as HTMLInputElement).checked = settings.autoDjEq;
     (f.queueInput as HTMLInputElement).checked = settings.autoDjQueueOnly;
+    (f.pickInput as HTMLInputElement).checked = settings.autoDjPicksNext;
     this.showPlayFrom(settings.autoDjPlaylist);
     (f.clearQueue as HTMLButtonElement).disabled = !status.playing;
     (f.mixNow as HTMLButtonElement).disabled = !status.playing || !status.next;

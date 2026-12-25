@@ -796,6 +796,7 @@ export class AutoDjSound {
   private amount = 0.45;
   private eq = true;
   private queueOnly = false;
+  private picksNext = true;
   /** The song-side options last given (sent again if they change). */
   private sentOptions?: string;
 
@@ -824,6 +825,7 @@ export class AutoDjSound {
     this.moves = settings.autoDjMoves;
     this.amount = settings.autoDjAmount;
     this.queueOnly = settings.autoDjQueueOnly;
+    this.picksNext = settings.autoDjPicksNext;
     const eq = settings.autoDjEq;
     if (eq === this.eq) return;
     this.eq = eq;
@@ -928,7 +930,7 @@ export class AutoDjSound {
       features.setAutoDj(true);
       this.sentOptions = undefined;
     }
-    const options = { queueOnly: this.queueOnly };
+    const options = { queueOnly: this.queueOnly, picksNext: this.picksNext };
     if (features && JSON.stringify(options) !== this.sentOptions) {
       features.setAutoDjOptions(options);
       this.sentOptions = JSON.stringify(options);

@@ -65,6 +65,8 @@ export interface AutoDjMatch extends AutoDjSong {
 export interface AutoDjOptions {
   /** Only the queued songs: autoplay's suggestions aren't mixed or added. */
   queueOnly: boolean;
+  /** It moves the best-matching song up next (off: the queue's order stays). */
+  picksNext: boolean;
   /**
    * Play from this playlist: each next song is its best-matching song not
    * played yet (unless one was picked by hand). None: the queue.

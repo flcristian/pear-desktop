@@ -17,6 +17,7 @@ import {
   placeDropdown,
   type PlayEndpoint,
 } from './play-from';
+import { noticeHandNext, queueChangedByUs } from './queue';
 
 /** Songs whose replay data is fetched at the same time. */
 const PARALLEL = 6;
@@ -106,6 +107,7 @@ export const replaceUpNext = async (videoIds: string[]) => {
   const all = queueState()?.items ?? [];
   const current = all.findIndex(isSelected);
   if (current < 0) return false;
+  noticeHandNext();
   for (let i = all.length - 1; i > current; i--) {
     queue.dispatch({ type: 'REMOVE_ITEM', payload: i });
   }
@@ -119,6 +121,7 @@ export const replaceUpNext = async (videoIds: string[]) => {
       shouldAssignIds: true,
     },
   });
+  queueChangedByUs();
   return true;
 };
 
@@ -507,6 +510,7 @@ export class BestPartsPlaylist {
         await waitFor(() => queueLength() > before, QUEUE_WAIT);
         queued++;
       }
+      queueChangedByUs(rest.map((track) => track.videoId));
     } finally {
       if (run === this.run) this.hideSpinner();
     }

@@ -12,7 +12,7 @@ import { DjShuffle } from './dj-shuffle';
 import { Leveler } from './leveler';
 import { MirrorManager } from './mirror';
 import { PlayFrom } from './play-from';
-import { versionsOf } from './queue';
+import { versionsOf, watchHandNext } from './queue';
 import { RowButtons } from './row-buttons';
 import {
   defaultConfig,
@@ -40,6 +40,7 @@ export default createPlugin<
     unregisterSettings?: () => void;
     saveConfig?: (changes: Partial<SeamlessCrossfadeConfig>) => void;
     unwatchVideo?: () => void;
+    unwatchHandNext?: () => void;
     leveler?: Leveler;
     djShuffle?: DjShuffle;
     transitionView?: TransitionView;
@@ -271,6 +272,7 @@ export default createPlugin<
         tempoOf,
       });
 
+      this.unwatchHandNext = watchHandNext();
       this.unwatchVideo = watchVideo((current) => {
         this.crossfader?.setVideo(current);
         this.playFrom?.setVideo(current);
@@ -280,6 +282,7 @@ export default createPlugin<
 
     stop() {
       this.unwatchVideo?.();
+      this.unwatchHandNext?.();
       this.leveler?.stop();
       registerDjFeatures(undefined);
       this.unregisterSettings?.();

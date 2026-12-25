@@ -1127,6 +1127,8 @@
         "clear-queue-hint": "Take every song after this one out of the queue",
         "queue-only": "Only my queue (no autoplay songs)",
         "queue-only-hint": "Auto DJ mixes only the songs you queued: autoplay's suggestions aren't picked, added or mixed into",
+        "picks-next": "Pick the next song",
+        "picks-next-hint": "Auto DJ moves the queued song that mixes best up next. Off: your queue plays in its order, Auto DJ still picks the transitions",
         "play-from": "Play from",
         "play-from-hint": "Puts the playlist's songs in your queue after this song (in place of what was queued, leaving out the ones that played). Auto DJ then picks from your queue.",
         "your-queue": "Your queue",

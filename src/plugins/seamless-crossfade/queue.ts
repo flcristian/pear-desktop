@@ -152,6 +152,101 @@ const playingIndex = (entries: Entry[], playing?: string) => {
   return entries.findIndex((entry) => entry.selected);
 };
 
+/**
+ * Songs put to play next by hand (each: its versions' ids), from a menu's
+ * "Play next", a drag, a friend or the MCP bridge: Auto DJ never moves
+ * another song ahead of them. Seen by comparing the queue with how it was;
+ * the plugins' own changes are taken as the new "how it was".
+ */
+const handNext: string[][] = [];
+let seen: { playing: string; order: string[] } | undefined;
+
+const queueNow = () => {
+  const entries = queueEntries();
+  const current = playingIndex(entries);
+  if (current < 0) return undefined;
+  return {
+    playing: entries[current].ids,
+    order: entries.slice(current + 1).map((entry) => entry.ids),
+  };
+};
+
+/** Note songs put next by hand since the queue was last looked at. */
+export const noticeHandNext = () => {
+  const now = queueNow();
+  const before = seen;
+  seen = now && {
+    playing: now.playing[0],
+    order: now.order.map((ids) => ids[0]),
+  };
+  if (!now) return;
+  // Played, or taken out: no longer kept.
+  for (let i = handNext.length - 1; i >= 0; i--) {
+    const ids = handNext[i];
+    const queued = now.order.some((entry) => entry.some((id) => ids.includes(id)));
+    if (!queued || now.playing.some((id) => ids.includes(id))) {
+      handNext.splice(i, 1);
+    }
+  }
+  if (!before) return;
+  let previous = before.order;
+  if (!now.playing.includes(before.playing)) {
+    // Another song plays: the queue moved on (a jump elsewhere or a new
+    // queue: nothing was put next by hand).
+    const at = previous.findIndex((id) => now.playing.includes(id));
+    if (at < 0) return;
+    previous = previous.slice(at + 1);
+  }
+  const wasAt = (ids: string[]) =>
+    previous.findIndex((id) => ids.includes(id));
+  for (const [index, ids] of now.order.entries()) {
+    const was = wasAt(ids);
+    if (was >= 0) {
+      // Dragged up here: the others kept their order (not a reshuffle).
+      const others = now.order
+        .filter((_, i) => i !== index)
+        .map(wasAt)
+        .filter((at) => at >= 0);
+      const kept = others.every((at, i) => i === 0 || at > others[i - 1]);
+      if (index === 0 && kept && previous.slice(0, was).some((id) =>
+        now.order.some((entry) => entry.includes(id)),
+      )) {
+        handNext.push(ids);
+      }
+      break;
+    }
+    // New at the front: added with "Play next".
+    handNext.push(ids);
+  }
+};
+
+/** The plugins changed the queue (put `videoIds` in it): not by hand. */
+export const queueChangedByUs = (videoIds: string[] = []) => {
+  for (let i = handNext.length - 1; i >= 0; i--) {
+    if (handNext[i].some((id) => videoIds.includes(id))) handNext.splice(i, 1);
+  }
+  seen = undefined;
+  noticeHandNext();
+};
+
+/** Whether the song after the playing one was put there by hand. */
+export const nextIsHandPicked = (playing?: string) => {
+  noticeHandNext();
+  const next = upcomingSongs(playing)[0];
+  return !!next && handNext.some((ids) => ids.some((id) => next.includes(id)));
+};
+
+/** Look for songs put next by hand every second; stop with the result. */
+export const watchHandNext = () => {
+  queueChangedByUs();
+  const timer = setInterval(noticeHandNext, 1000);
+  return () => {
+    clearInterval(timer);
+    handNext.length = 0;
+    seen = undefined;
+  };
+};
+
 /** The song after the playing one (`playing`: its id, if known). */
 export const nextInQueue = (playing?: string) =>
   upcomingSongs(playing)[0]?.[0];
@@ -224,6 +319,7 @@ export const moveToNext = (videoId: string, playing?: string) => {
   );
   if (current < 0 || index < 0) return false;
   if (index === current + 1) return true;
+  noticeHandNext();
   const item = queueItems()[index];
   queue.dispatch({ type: 'REMOVE_ITEM', payload: index });
   queue.dispatch({
@@ -238,6 +334,7 @@ export const moveToNext = (videoId: string, playing?: string) => {
     },
   });
   dropLaterCopies(playing);
+  queueChangedByUs();
   return true;
 };
 

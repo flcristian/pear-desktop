@@ -1,311 +1,105 @@
-<div align="center">
-
-# :pear: Pear Desktop
+# YouTube Music Reloaded
 
-[![GitHub release](https://img.shields.io/github/release/pear-devs/pear-desktop.svg?style=for-the-badge)](https://github.com/pear-devs/pear-desktop/releases/)
-[![GitHub license](https://img.shields.io/github/license/pear-devs/pear-desktop.svg?style=for-the-badge)](https://github.com/pear-devs/pear-desktop/blob/master/license)
-[![eslint code style](https://img.shields.io/badge/code_style-eslint-5ed9c7.svg?style=for-the-badge)](https://github.com/pear-devs/pear-desktop/blob/master/eslint.config.mjs)
-[![Build status](https://img.shields.io/github/actions/workflow/status/pear-devs/pear-desktop/build.yml?branch=master&style=for-the-badge)](https://GitHub.com/pear-devs/pear-desktop/releases/)
-[![GitHub All Releases](https://img.shields.io/github/downloads/pear-devs/pear-desktop/total?style=for-the-badge)](https://GitHub.com/pear-devs/pear-desktop/releases/)
-<!--[![AUR](https://img.shields.io/aur/version/pear-desktop-bin?color=blueviolet&style=for-the-badge)](https://aur.archlinux.org/packages/pear-desktop-bin)-->
-[![Known Vulnerabilities](https://snyk.io/test/github/pear-devs/pear-desktop/badge.svg)](https://snyk.io/test/github/pear-devs/pear-desktop)
+A desktop YouTube Music app built on [pear-desktop](https://github.com/pear-devs/pear-desktop), with plugins of our own that turn it into a DJ setup: seamless, beat-matched transitions, an Auto DJ, a full EQ, several speakers at once, and listening together with friends.
 
-</div>
-
-<!--![Screenshot](web/screenshot.png "Screenshot")-->
+Everything below is ours. Seamless Crossfade and Auto DJ are on by default.
 
-- Native look & feel extension
+## Shortcuts
 
-> [!IMPORTANT]
-> ⚠️ Disclaimer
->
-> **No Affiliation**
->
-> This project, and its contributors, are not affiliated with, authorized by, endorsed by, or in any way officially connected with Google LLC, YouTube, or any of their subsidiaries or affiliates. **This is an independent, non-profit, and unofficial extension developed by a team of volunteers with the goal of providing a desktop experience.**
->
-> **Trademarks**
->
-> The names "Google" and "YouTube Music", as well as related names, marks, emblems, and images, are registered trademarks of their respective owners. Any use of these trademarks is for identification and reference purposes only and does not imply any association with the trademark holder. We have no intention of infringing upon these trademarks or causing harm to the trademark holders.
->
-> **Limitation of Liability**
->
-> This application (extension) is provided "AS IS", and you use it at your own risk. In no event shall the developers or contributors be liable for any claim, damages, or other liability, including any legal consequences, arising from, out of, or in connection with the software or the use or other dealings in the software. The responsibility for any and all outcomes of using this software rests entirely with the user.
+| Shortcut | What it opens |
+|---|---|
+| `Cmd+Shift+S` | Sound panel (EQ, A/B sides, a tab per speaker) |
+| `Cmd+Shift+D` | Auto DJ view |
+| `Cmd+Shift+B` | Extra speakers |
+| `Cmd+Shift+T` | Transition view |
+| `Cmd+Shift+V` | Waveform on / off |
+| `Cmd+Shift+.` | Settings for our plugins |
 
-## Content
+On Windows and Linux, `Ctrl` instead of `Cmd`.
 
-- [Features](#features)
-- [Translation](#translation)
-- [Download](#download)
-  - [Arch Linux](#arch-linux)
-  - [Solus](#solus)
-  - [MacOS](#macos)
-  - [Windows](#windows)
-    - [How to install without a network connection? (in Windows)](#how-to-install-without-a-network-connection-in-windows)
-- [Themes](#themes)
-- [Dev](#dev)
-- [Build your own plugins](#build-your-own-plugins)
-  - [Creating a plugin](#creating-a-plugin)
-  - [Common use cases](#common-use-cases)
-- [Build](#build)
-- [Production Preview](#production-preview)
-- [Tests](#tests)
-- [License](#license)
-- [FAQ](#faq)
+## Seamless Crossfade
 
-## Translation
+Every song change is a crossfade: the song you leave keeps playing and fades out while the next one fades in, including when you press Next or click another song. It reuses the audio the player already downloaded (a live copy of the player's stream), so there are no extra streams.
 
-You can help with translation on [Hosted Weblate](https://bit.ly/48n5YF7).
+- **Beat-matched**: the two songs are lined up on beats, bars and phrases. Transition lengths are set in beats, and the next song's drop can land as the transition ends.
+- **Transition styles**: Crossfade, Tape stop, Filter, Bass swap, Echo out, Loop out (repeats the last bar, sample-accurately), Filter + tape stop, Tape stop + filter in, Fireworks.
+- **Fade curves**: equal power, linear, steep, and "linear in, exponential out".
+- **Loudness matching**: every song plays at the same loudness, quiet ones included, through a safety limiter so boosts never clip.
+- **Play from…**: in a song's menu, on home page cards and on the search top result. Pick a point (or a part) on the song's waveform and play it from there, with its own transition if you like.
+- **Best parts**: each song's best part comes from YouTube's "Most replayed" graph, with its edges moved onto phrase or bar starts. "Play best parts" and "Shuffle best parts" in a playlist's or album's menu play only the best parts, for all songs or as many as you set.
+- **DJ shuffle**: while a shuffled run plays, the song that mixes best with the current one (tempo, key, energy) is moved up next. Plain "Shuffle play" is still in playlist menus.
+- **Transition view** (`Cmd+Shift+T`): the playing song and the next one around where they meet, with beat, bar and phrase marks, tempo and key, and how far a transition has got.
+- **Song rows**: on hover, "play next" and "add to queue" buttons in place of the select box. Queue drag and drop fixes.
 
-<a href="https://bit.ly/48n5YF7">
-  <img src="https://bit.ly/4q83L6S" alt="translation status" />
-  <img src="https://bit.ly/4h3zBxo" alt="translation status 2" />
-</a>
+### Auto DJ
 
-## Download
+Mixes your queue like a DJ until you turn it off:
 
-You can check out the [latest release](https://github.com/pear-devs/pear-desktop/releases/latest) to quickly find the
-latest version.
+- Each song plays around its best part, starting and ending on phrase starts.
+- Next comes the queued song that fits best by tempo, key (Camelot) and energy, and the transition is picked to suit the pair. For example, a long bass swap when tempos and keys match, or a filter blend when the keys clash.
+- **Auto EQ**: balances the low and high end per song, towards a typical club mix.
+- **DJ moves** going into a new phrase, shaped by the music: low-pass dip and sweep, high-pass build, bass cut, echo throw, reverb wash, trance gate, flanger, noise riser, and combos (big build, breakdown, gate build, echo freeze). Bass boosts under risers. You choose which moves it may use, how often, and they're remembered.
+- **Auto DJ view** (`Cmd+Shift+D`): a floating window that can shrink to a mini bar or pop out into a window of its own. It shows the song's part and where it mixes out, the phrase beat by beat with the move coming up, the next song and the transition into it, the spectrum with Auto DJ's EQ over it, and a log. It also has:
+  - a list of upcoming songs that match, to mix into next;
+  - a pick for the transition into the next song;
+  - "Mix now", "Clear queue", play from a playlist, and "Only my queue" (no autoplay songs).
+- **Player page dashboard**: while Auto DJ is on, its view follows under the song's image.
 
-### Arch Linux
+## Sound
 
-Install the [`pear-desktop`](https://aur.archlinux.org/packages/pear-desktop) package from the AUR. For AUR installation instructions, take a look at
-this [wiki page](https://wiki.archlinux.org/index.php/Arch_User_Repository#Installing_packages).
+The sound panel (`Cmd+Shift+S`): an equalizer for everything that plays, crossfades included.
 
-### [Solus](https://getsol.us/)
+- **Two sounds side by side, A and B.** Each has DJ mixer knobs (gain, low, mid, high, filter), presets and a 10-band graphic EQ. Click a side to switch to it, crossfading. There are fade in, fade out and switch fades, and `Shift+Backspace` fades everything off or on.
+- **Played with both hands**: side A with `A`/`D` and `W`/`S`, side B with the arrow keys. Tap for a step, hold to turn. `Backspace` resets the last change. Every value can also be typed.
+- **A tab per speaker**: with extra speakers playing, each one (and the Mac's own output) gets a tab with its own gain, low, mid, high, filter, presets and EQ, on top of the main sound. Only that speaker hears it, for example a high-pass on a small speaker or a low-pass on a subwoofer.
 
-```bash
-sudo eopkg install pear-desktop
-```
+## Waveform Seekbar
 
-### macOS
+The whole song as a SoundCloud-style waveform in place of the progress bar (`Cmd+Shift+V`):
 
-You can install the app using Homebrew (see the [cask definition](https://github.com/pear-devs/homebrew-pear)):
-
-```bash
-brew install pear-devs/pear/pear-desktop
-```
-
-If you install the app manually and get an error "is damaged and can’t be opened." when launching the app, run the following in the Terminal:
-
-```bash
-/usr/bin/xattr -cr /Applications/Pear\ Desktop.app
-```
-
-### Windows
-
-You can use the [Scoop package manager](https://scoop.sh) to install the `pear-desktop` package from
-the [`extras` bucket](https://github.com/ScoopInstaller/Extras).
-
-```bash
-scoop bucket add extras
-scoop install extras/pear-desktop
-```
-
-Alternately you can use [Winget](https://learn.microsoft.com/en-us/windows/package-manager/winget/), Windows 11s
-official CLI package manager to install the `pear-devs.pear-desktop` package.
-
-*Note: Microsoft Defender SmartScreen might block the installation since it is from an "unknown publisher". This is also
-true for the manual installation when trying to run the executable(.exe) after a manual download here on github (same
-file).*
-
-```bash
-winget install pear-devs.pear-desktop
-```
-
-#### How to install without a network connection? (in Windows)
-
-- Download the `*.nsis.7z` file for _your device architecture_ in [release page](https://github.com/pear-devs/pear-desktop/releases/latest).
-  - `x64` for 64-bit Windows
-  - `arm64` for ARM64 Windows
-- Download installer in release page. (`*-Setup.exe`)
-- Place them in the **same directory**.
-- Run the installer.
-
-## Themes
-
-You can load CSS files to change the look of the application (Options > Visual Tweaks > Themes).
-
-Some predefined themes are available in https://github.com/kerichdev/themes-for-ytmdesktop-player.
-
-## Dev
-
-```bash
-git clone https://github.com/pear-devs/pear-desktop
-cd pear-desktop
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Instead of installing pnpm on your system, you can also use [devcontainers](https://containers.dev/). You can use devcontainers either as a development environment in VS Code, or as a way to easily build the project without installing dependencies on your host system.
-
-Note that this has it's own limitations (for example, GUI doesn't work on, at least some, Linux hosts).
-
-## Build your own plugins
-
-Using plugins, you can:
-
-- manipulate the app - the `BrowserWindow` from electron is passed to the plugin handler
-- change the front by manipulating the HTML/CSS
-
-### Creating a plugin
-
-Create a folder in `src/plugins/YOUR-PLUGIN-NAME`:
-
-- `index.ts`: the main file of the plugin
-```typescript
-import style from './style.css?inline'; // import style as inline
-
-import { createPlugin } from '@/utils';
-
-export default createPlugin({
-  name: 'Plugin Label',
-  restartNeeded: true, // if value is true, ytmusic show restart dialog
-  config: {
-    enabled: false,
-  }, // your custom config
-  stylesheets: [style], // your custom style,
-  menu: async ({ getConfig, setConfig }) => {
-    // All *Config methods are wrapped Promise<T>
-    const config = await getConfig();
-    return [
-      {
-        label: 'menu',
-        submenu: [1, 2, 3].map((value) => ({
-          label: `value ${value}`,
-          type: 'radio',
-          checked: config.value === value,
-          click() {
-            setConfig({ value });
-          },
-        })),
-      },
-    ];
-  },
-  backend: {
-    start({ window, ipc }) {
-      window.maximize();
-
-      // you can communicate with renderer plugin
-      ipc.handle('some-event', () => {
-        return 'hello';
-      });
-    },
-    // it fired when config changed
-    onConfigChange(newConfig) { /* ... */ },
-    // it fired when plugin disabled
-    stop(context) { /* ... */ },
-  },
-  renderer: {
-    async start(context) {
-      console.log(await context.ipc.invoke('some-event'));
-    },
-    // Only renderer available hook
-    onPlayerApiReady(api, context) {
-      // set plugin config easily
-      context.setConfig({ myConfig: api.getVolume() });
-    },
-    onConfigChange(newConfig) { /* ... */ },
-    stop(_context) { /* ... */ },
-  },
-  preload: {
-    async start({ getConfig }) {
-      const config = await getConfig();
-    },
-    onConfigChange(newConfig) {},
-    stop(_context) {},
-  },
-});
-```
-
-### Common use cases
-
-- injecting custom CSS: create a `style.css` file in the same folder then:
-
-```typescript
-// index.ts
-import style from './style.css?inline'; // import style as inline
-
-import { createPlugin } from '@/utils';
-
-export default createPlugin({
-  name: 'Plugin Label',
-  restartNeeded: true, // if value is true, pear-desktop will show a restart dialog
-  config: {
-    enabled: false,
-  }, // your custom config
-  stylesheets: [style], // your custom style
-  renderer() {} // define renderer hook
-});
-```
-
-- If you want to change the HTML:
-
-```typescript
-import { createPlugin } from '@/utils';
-
-export default createPlugin({
-  name: 'Plugin Label',
-  restartNeeded: true, // if value is true, ytmusic will show the restart dialog
-  config: {
-    enabled: false,
-  }, // your custom config
-  renderer() {
-    console.log('hello from renderer');
-  } // define renderer hook
-});
-```
-
-- communicating between the front and back: can be done using the ipcMain module from electron. See `index.ts` file and
-  example in `sponsorblock` plugin.
-
-## Build
-
-1. Clone the repo
-2. Follow [this guide](https://pnpm.io/installation) to install `pnpm`
-3. Run `pnpm install --frozen-lockfile` to install dependencies
-4. Run `pnpm build:OS`
-
-- `pnpm dist:win` - Windows
-- `pnpm dist:linux` - Linux (amd64)
-- `pnpm dist:linux:deb-arm64` - Linux (arm64 for Debian)
-- `pnpm dist:linux:rpm-arm64` - Linux (arm64 for Fedora)
-- `pnpm dist:mac` - macOS (amd64)
-- `pnpm dist:mac:arm64` - macOS (arm64)
-
-Builds the app for macOS, Linux, and Windows,
-using [electron-builder](https://github.com/electron-userland/electron-builder).
-
-### Building in devcontainer
-
-1. Clone the repo;
-2. Open the folder in VS Code;
-3. Reopen in container when prompted;
-4. Run `pnpm build` as above (choosing the desired target);
-5. Collect the built files from the `dist` folder.
-
-Since devcontainer uses a mount for the workspace, the built files will be available on the host system as well.
-
-## Production Preview
-
-```bash
-pnpm start
-```
-
-## Tests
-
-```bash
-pnpm test
-```
-
-Uses [Playwright](https://playwright.dev/) to test the app.
-
-## License
-
-MIT © [pear-devs](https://github.com/pear-devs/pear-desktop)
-
-## FAQ
-
-### Why apps menu isn't showing up?
-
-If `Hide Menu` option is on - you can show the menu with the <kbd>alt</kbd> key (or <kbd>\`</kbd> [backtick] if using
-the in-app-menu plugin)
+- The part that plays is in red, and you click or drag to seek.
+- Drag the white line at the part's end to change where the song ends.
+- Sung parts are coloured, from YouTube Music's timed lyrics matched to who sings on Genius, or guessed from the audio.
+- Each song is analysed for tempo, beats, bars, phrases, key, drop, loudness and vocals. Crossfades, Auto DJ and the song library use these.
+- YouTube now streams songs in pieces, so a song can't be downloaded whole. A hidden, muted window lets the player load it, and the pieces are put back together in time order. The playing song loads first and the next one right after. Skipping stops the old song's load, and the waveform is drawn as it loads.
+
+## Song Library
+
+- Keeps each analysed song's details (tempo, key, drop, energy, sung parts) on this computer, never its audio.
+- "Analyze song" and "Analyze playlist" in menus. The playing song is analysed by itself.
+- A badge on rows, cards and queue items shows each song's tempo and key. Songs that would mix well after the playing one are green: filled when tempo and key fit, outlined when only the tempo does.
+
+## Extra speakers
+
+Plays what the app plays on several speakers at once, like JBL's party mode (`Cmd+Shift+B`): Bluetooth, AirPlay, built-in, anything macOS sees.
+
+- Each speaker has its own volume.
+- **Synced automatically**: it measures how late each speaker plays and lines them up. It measures again every 15 seconds, since each speaker runs on its own clock and drifts.
+- **Mic calibration**: put the Mac between the speakers. Each speaker plays short bursts in its own pitch band, and the microphone hears how late each one really is.
+- **Two columns, "Not synced" and "Synced together"**: speakers that already sound together move together, so moving one by −5 ms moves them all.
+- The Mac's own output can be delayed too, so the slower speakers catch up.
+
+## Listen Together
+
+Friends on your Wi-Fi hear what you play, Auto DJ's mixes and effects included, in sync, from their browser:
+
+- Open the link from the plugin's menu. Their page is laid out like the app: Home, Explore, Library, search, any album, artist or playlist, as your account sees it.
+- They can play and queue songs, and control the player and Auto DJ. They can't like or dislike songs or change your playlists.
+- The sound comes over WebRTC (stereo Opus, high bitrate). Friends outside your network can listen through a tunnel (for example ngrok) to a plain audio stream, a few seconds behind.
+- The app tells you what friends do: who comes and goes, and what they change.
+
+## MCP Bridge
+
+Lets Claude control the app through MCP. The plugin opens a local, token-protected endpoint (127.0.0.1 only), and `mcp/server.mjs` is the MCP server that talks to it.
+
+Tools: `now_playing`, `play`, `play_next`, `add_to_queue`, `get_queue`, `next`, `previous`, `pause`, `resume`, `seek`, `set_volume`, `search_songs`, `search_artists`, `get_artist_songs`, `list_playlists`, `get_playlist_songs`, `song_details`, `get_best_part`, `get_waveform`, `get_crossfade`, `set_crossfade`.
+
+## Under the hood
+
+Changes outside the plugins themselves:
+
+- **Master bus**: everything the app plays goes through one chain, so the EQ, Auto DJ's moves, extra speakers and Listen Together all get the same sound.
+- **Plugins start reliably**: one failing doesn't stop the others, none starts twice, and plugins that are on by default stay on when their settings are first saved.
+- **Saved lists replace defaults** instead of being merged into them, so an unticked option doesn't come back.
+- **Developing**: a changed plugin is swapped in place without reloading the app, so the music keeps playing. Unchanged main and preload code isn't rebuilt.
+- **A settings modal for our plugins** (`Cmd+Shift+.`) that scrolls and fits the window.

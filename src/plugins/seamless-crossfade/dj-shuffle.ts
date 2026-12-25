@@ -11,7 +11,13 @@ import {
   tempoCache,
 } from '@/plugins/waveform-seekbar/tempo';
 
-import { moveToNext, sameSong, upcomingSongs, versionsOf } from './queue';
+import {
+  moveToNext,
+  nextIsHandPicked,
+  sameSong,
+  upcomingSongs,
+  versionsOf,
+} from './queue';
 import {
   STYLE_LENGTHS,
   type TransitionOverride,
@@ -196,6 +202,8 @@ export class DjShuffle {
   private run = 0;
   /** Songs never to pick (Auto DJ: those that played already). */
   skip: (videoId: string) => boolean = () => false;
+  /** Whether it moves songs (off: the queue's order stays). */
+  reorder = true;
 
   constructor(
     private readonly api: MusicPlayer,
@@ -281,8 +289,10 @@ export class DjShuffle {
       if (!left) this.stop();
       return;
     }
-    if (this.arranged === playing) return;
+    if (this.arranged === playing || !this.reorder) return;
     if (versionsOf(playing).some((id) => this.held.has(id))) return;
+    // A song put next by hand stays next.
+    if (nextIsHandPicked(playing)) return;
     const end = this.partEnd(playing) ?? this.api.getDuration();
     if (end - this.api.getCurrentTime() < SETTLED) return;
     const current = tempoOf(playing);

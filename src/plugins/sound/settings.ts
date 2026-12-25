@@ -93,6 +93,8 @@ export interface SoundSettings {
   autoDjEq: boolean;
   /** Only the queued songs (not autoplay's suggestions). */
   autoDjQueueOnly: boolean;
+  /** Auto DJ moves the best-matching song up next (off: the queue's order). */
+  autoDjPicksNext: boolean;
   /** Play from this playlist (none: the queue). */
   autoDjPlaylist?: { id: string; title: string };
 }
@@ -125,6 +127,7 @@ export const DEFAULT_SOUND: SoundSettings = {
   autoDjAmount: 1,
   autoDjEq: true,
   autoDjQueueOnly: true,
+  autoDjPicksNext: true,
 };
 
 /** Whether it changes nothing (so it's left out of the sound entirely). */
@@ -209,6 +212,7 @@ export const loadSettings = (saved: unknown): SoundSettings => {
     autoDjEq: settings.autoDjEq !== false,
     autoDjQueueOnly:
       (settings.autoDjQueueOnly ?? DEFAULT_SOUND.autoDjQueueOnly) === true,
+    autoDjPicksNext: settings.autoDjPicksNext !== false,
     autoDjPlaylist: playlistOf(settings.autoDjPlaylist),
   };
 };

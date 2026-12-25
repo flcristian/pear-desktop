@@ -1104,6 +1104,8 @@
         "clear-queue-hint": "Scoate din coadă toate melodiile de după asta",
         "queue-only": "Doar coada mea (fără melodii de la redare automată)",
         "queue-only-hint": "Auto DJ mixează doar melodiile puse de tine în coadă: sugestiile redării automate nu sunt alese, adăugate sau mixate",
+        "picks-next": "Alege melodia următoare",
+        "picks-next-hint": "Auto DJ mută în față melodia din coadă care se mixează cel mai bine. Oprit: coada ta merge în ordinea ei, Auto DJ alege doar tranzițiile",
         "play-from": "Redă din",
         "play-from-hint": "Pune melodiile playlistului în coada ta după melodia asta (în locul celor din coadă, fără cele redate deja). Auto DJ alege apoi din coada ta.",
         "your-queue": "Coada ta",

@@ -108,7 +108,7 @@ export class AutoDj {
   private ended?: string;
   /** The last next-song pick logged (so a repeat isn't). */
   private lastPick?: string;
-  private options: AutoDjOptions = { queueOnly: false };
+  private options: AutoDjOptions = { queueOnly: false, picksNext: true };
   /** Songs that played while it's on (not picked or suggested again). */
   private readonly played = new Set<string>();
   private matchesCache?: { at: number; value: AutoDjMatch[] };
@@ -131,6 +131,7 @@ export class AutoDj {
 
   setOptions(options: AutoDjOptions) {
     this.options = options;
+    this.shuffle.reorder = options.picksNext;
     if (this.running) countAutoplay(!options.queueOnly);
   }
 
